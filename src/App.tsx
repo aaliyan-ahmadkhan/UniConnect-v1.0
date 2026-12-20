@@ -6,12 +6,14 @@ import { AdminAuditLog } from './components/admin/AdminAuditLog';
 import { AdminCourses } from './components/admin/AdminCourses';
 import { AdminDashboard } from './components/admin/AdminDashboard';
 import { AdminModules } from './components/admin/AdminModules';
+import { AdminUniversities } from './components/admin/AdminUniversities';
 import { AdminUsers } from './components/admin/AdminUsers';
 import { InstructorAttendance } from './components/instructor/InstructorAttendance';
 import { InstructorCourses } from './components/instructor/InstructorCourses';
 import { InstructorDashboard } from './components/instructor/InstructorDashboard';
 import { InstructorMarks } from './components/instructor/InstructorMarks';
 import { AnnouncementsView } from './components/shared/AnnouncementsView';
+import { ContactTeacherView } from './components/shared/ContactTeacherView';
 import { StudentAttendance } from './components/student/StudentAttendance';
 import { StudentCourses } from './components/student/StudentCourses';
 import { StudentDashboard } from './components/student/StudentDashboard';
@@ -23,7 +25,7 @@ function WorkspaceRouter() {
   const { currentUser, isModuleEnabled } = useUniConnect();
   const [activeView, setActiveView] = useState<AppView>('dashboard');
 
-  // Reset to dashboard when switching users or if an active module is disabled by admin
+  // Reset to dashboard when switching users or universities
   useEffect(() => {
     setActiveView('dashboard');
   }, [currentUser?.id]);
@@ -35,6 +37,9 @@ function WorkspaceRouter() {
       setActiveView('dashboard');
     }
     if (activeView === 'courses' && !isModuleEnabled(ModuleKey.COURSES)) setActiveView('dashboard');
+    if (activeView === 'messages' && !isModuleEnabled(ModuleKey.MESSAGES)) {
+      setActiveView('dashboard');
+    }
     if (activeView === 'announcements' && !isModuleEnabled(ModuleKey.ANNOUNCEMENTS)) {
       setActiveView('dashboard');
     }
@@ -58,6 +63,8 @@ function WorkspaceRouter() {
           return <StudentAttendance />;
         case 'courses':
           return <StudentCourses />;
+        case 'messages':
+          return <ContactTeacherView />;
         case 'announcements':
           return <AnnouncementsView />;
         default:
@@ -73,6 +80,8 @@ function WorkspaceRouter() {
           return <InstructorAttendance />;
         case 'courses':
           return <InstructorCourses />;
+        case 'messages':
+          return <ContactTeacherView />;
         case 'announcements':
           return <AnnouncementsView />;
         default:
@@ -81,6 +90,8 @@ function WorkspaceRouter() {
     }
 
     switch (activeView) {
+      case 'universities':
+        return <AdminUniversities />;
       case 'users':
         return <AdminUsers />;
       case 'manage-courses':

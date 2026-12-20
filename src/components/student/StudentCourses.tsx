@@ -115,7 +115,7 @@ export function StudentCourses() {
                     <p className="mt-1 text-xs text-[#4B5563] leading-relaxed">{mat.description}</p>
                     {openedMaterialTitle === mat.id && (
                       <p className="mt-2 text-xs text-[#15803D] font-medium">
-                        Preview opened in local offline reader (sample prototype file).
+                        Preview opened in local offline reader (testing sample file).
                       </p>
                     )}
                   </div>

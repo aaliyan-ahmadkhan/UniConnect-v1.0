@@ -2,6 +2,7 @@ import { ReactNode, useState } from 'react';
 import {
   Bell,
   BookOpen,
+  Building2,
   CalendarCheck,
   ClipboardList,
   FileText,
@@ -9,6 +10,7 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
+  MessageSquare,
   RefreshCw,
   RotateCcw,
   SlidersHorizontal,
@@ -45,16 +47,19 @@ const ROLE_LABELS: Record<UserRole, string> = {
 export function AppShell({ activeView, onNavigate, children }: AppShellProps) {
   const {
     db,
+    activeUniversity,
+    universities,
     currentUser,
     isOffline,
     isSyncing,
     lastSyncedAt,
     pendingSync,
     readAnnouncementIds,
+    unreadMessagesCount,
     toggleOffline,
     syncNow,
     logout,
-    resetPrototypeData,
+    resetTestData,
     isModuleEnabled,
   } = useUniConnect();
 
@@ -72,6 +77,13 @@ export function AppShell({ activeView, onNavigate, children }: AppShellProps) {
         { id: 'attendance', label: 'Attendance', icon: CalendarCheck, moduleKey: ModuleKey.ATTENDANCE },
         { id: 'courses', label: 'Courses & Work', icon: BookOpen, moduleKey: ModuleKey.COURSES },
         {
+          id: 'messages',
+          label: 'Contact Teacher',
+          icon: MessageSquare,
+          moduleKey: ModuleKey.MESSAGES,
+          badge: unreadMessagesCount > 0 ? unreadMessagesCount : undefined,
+        },
+        {
           id: 'announcements',
           label: 'Announcements',
           icon: Bell,
@@ -88,6 +100,13 @@ export function AppShell({ activeView, onNavigate, children }: AppShellProps) {
         { id: 'attendance', label: 'Take Attendance', icon: CalendarCheck, moduleKey: ModuleKey.ATTENDANCE },
         { id: 'marks', label: 'Enter Marks', icon: GraduationCap, moduleKey: ModuleKey.MARKS },
         { id: 'courses', label: 'Materials & Work', icon: BookOpen, moduleKey: ModuleKey.COURSES },
+        {
+          id: 'messages',
+          label: 'Student Messages',
+          icon: MessageSquare,
+          moduleKey: ModuleKey.MESSAGES,
+          badge: unreadMessagesCount > 0 ? unreadMessagesCount : undefined,
+        },
         { id: 'announcements', label: 'Announcements', icon: Bell, moduleKey: ModuleKey.ANNOUNCEMENTS },
       ];
       return items.filter((item) => !item.moduleKey || isModuleEnabled(item.moduleKey));
@@ -95,6 +114,12 @@ export function AppShell({ activeView, onNavigate, children }: AppShellProps) {
 
     return [
       { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
+      {
+        id: 'universities',
+        label: 'Universities',
+        icon: Building2,
+        badge: universities.length,
+      },
       { id: 'users', label: 'Users & Roles', icon: Users },
       { id: 'manage-courses', label: 'Courses & Sections', icon: BookOpen },
       { id: 'modules', label: 'University Modules', icon: SlidersHorizontal },
@@ -118,15 +143,15 @@ export function AppShell({ activeView, onNavigate, children }: AppShellProps) {
         <button
           type="button"
           onClick={() => handleSelectNav('dashboard')}
-          className="flex items-center gap-3 text-left cursor-pointer"
+          className="flex items-center gap-3 text-left cursor-pointer min-w-0"
         >
-          <BrandMark size={30} />
+          <BrandMark size={30} color={activeUniversity.accentColor} />
           <div className="min-w-0">
             <div className="font-display text-sm font-bold text-[#111827] leading-tight truncate">
-              {db.university.name}
+              {activeUniversity.name}
             </div>
             <div className="text-xs text-[#6B7280] leading-tight truncate">
-              UniConnect · {db.university.term}
+              UniConnect · {activeUniversity.shortName}
             </div>
           </div>
         </button>
@@ -156,16 +181,20 @@ export function AppShell({ activeView, onNavigate, children }: AppShellProps) {
                   onClick={() => handleSelectNav(item.id)}
                   className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
                     active
-                      ? 'bg-[#EFF4F9] text-[#1E3A5F]'
+                      ? 'bg-[#EFF4F9] text-[#111827]'
                       : 'text-[#4B5563] hover:bg-[#F7F8FA] hover:text-[#111827]'
                   }`}
+                  style={active ? { color: activeUniversity.accentColor } : undefined}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
                     <Icon className="w-4 h-4 shrink-0" />
                     <span className="truncate">{item.label}</span>
                   </span>
                   {item.badge !== undefined && (
-                    <span className="font-mono tabular-nums text-xs font-semibold text-[#1E3A5F]">
+                    <span
+                      className="font-mono tabular-nums text-xs font-semibold"
+                      style={{ color: activeUniversity.accentColor }}
+                    >
                       {item.badge}
                     </span>
                   )}
@@ -175,7 +204,7 @@ export function AppShell({ activeView, onNavigate, children }: AppShellProps) {
           })}
         </ul>
 
-        {/* Offline-first connection simulator */}
+        {/* Offline-first connection tester */}
         <div className="mt-8 px-3 pt-5 border-t border-[#E4E7EC]">
           <p className="text-xs font-medium text-[#6B7280] mb-2.5">
             Offline-First Connection
@@ -225,7 +254,7 @@ export function AppShell({ activeView, onNavigate, children }: AppShellProps) {
           <button
             type="button"
             onClick={logout}
-            title="Sign out and clear local session cache"
+            title="Sign out and switch university or role"
             className="p-2 rounded-lg text-[#4B5563] hover:bg-[#FEF2F2] hover:text-[#B91C1C] transition-colors cursor-pointer shrink-0"
             aria-label="Sign out"
           >
@@ -235,11 +264,11 @@ export function AppShell({ activeView, onNavigate, children }: AppShellProps) {
 
         <button
           type="button"
-          onClick={resetPrototypeData}
+          onClick={resetTestData}
           className="mt-3 w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs text-[#6B7280] hover:text-[#111827] hover:bg-[#F7F8FA] rounded-md transition-colors cursor-pointer"
         >
           <RotateCcw className="w-3.5 h-3.5" />
-          <span>Reset sample data</span>
+          <span>Reset test data</span>
         </button>
       </div>
     </div>
@@ -302,20 +331,21 @@ export function AppShell({ activeView, onNavigate, children }: AppShellProps) {
             <button
               type="button"
               onClick={logout}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#1E3A5F] hover:bg-[#162C49] text-white text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-white text-xs font-medium transition-opacity hover:opacity-95 cursor-pointer whitespace-nowrap"
+              style={{ backgroundColor: activeUniversity.accentColor }}
             >
-              <span>Sign Out</span>
+              <span>Switch / Sign Out</span>
             </button>
           </div>
         </header>
 
-        {/* Documentation-faithful offline banner (Figure 3: show saved data + last updated note) */}
+        {/* Offline banner */}
         {isOffline && (
           <div className="bg-[#FFFBEB] border-b border-[#FDE68A] px-4 sm:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#92400E]">
             <div className="flex items-center gap-2">
               <WifiOff className="w-3.5 h-3.5 shrink-0" />
               <span>
-                <strong>University server unreachable.</strong> Showing saved offline records · Last updated{' '}
+                <strong>{activeUniversity.name} server unreachable.</strong> Showing saved offline records · Last updated{' '}
                 <span className="font-mono tabular-nums">{formatDateTime(lastSyncedAt)}</span>.
                 {pendingSync.length > 0 &&
                   ` ${pendingSync.length} local change${pendingSync.length === 1 ? '' : 's'} queued.`}
@@ -340,7 +370,7 @@ export function AppShell({ activeView, onNavigate, children }: AppShellProps) {
         <footer className="border-t border-[#E4E7EC] px-4 sm:px-6 lg:px-8 py-4 text-xs text-[#6B7280] flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5">
             <FileText className="w-3.5 h-3.5" />
-            UniConnect prototype · {db.university.name} (sample data stored locally in browser)
+            UniConnect Testing Environment · {activeUniversity.name} · {universities.length} universities registered
           </span>
           <span>Offline-first local cache active</span>
         </footer>

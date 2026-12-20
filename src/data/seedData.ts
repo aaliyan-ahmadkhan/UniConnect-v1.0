@@ -4,24 +4,65 @@ import {
   AttendanceStatus,
   CourseMark,
   MaterialType,
+  MessageTopic,
+  ModuleConfig,
   ModuleKey,
   UniversityDatabase,
+  UniversityProfile,
   UserRole,
 } from '../types/uniconnect';
 
-const STUDENT_IDS = [
-  'stu-01',
-  'stu-02',
-  'stu-03',
-  'stu-04',
-  'stu-05',
-  'stu-06',
-  'stu-07',
-  'stu-08',
-];
+export const ACCENT_PRESETS = [
+  { label: 'Collegiate Navy', value: '#1E3A5F' },
+  { label: 'Deep Forest', value: '#1F4E46' },
+  { label: 'Oxford Slate', value: '#334155' },
+  { label: 'Academic Burgundy', value: '#6B2435' },
+] as const;
+
+export function createDefaultModules(): ModuleConfig[] {
+  return [
+    {
+      key: ModuleKey.MARKS,
+      label: 'Marks & Results',
+      description: 'View semester grades, GPA, and instructor mark entry.',
+      enabled: true,
+    },
+    {
+      key: ModuleKey.ATTENDANCE,
+      label: 'Attendance Tracking',
+      description: 'Session logs, low-attendance alerts, and roll-call tools.',
+      enabled: true,
+    },
+    {
+      key: ModuleKey.COURSES,
+      label: 'Courses & Materials',
+      description: 'Enrolled courses, lecture slides, lab guides, and notes.',
+      enabled: true,
+    },
+    {
+      key: ModuleKey.ASSIGNMENTS,
+      label: 'Assignments',
+      description: 'Deadlines, student submissions, and instructor grading.',
+      enabled: true,
+    },
+    {
+      key: ModuleKey.MESSAGES,
+      label: 'Contact Teacher',
+      description: 'Direct academic messaging between students and instructors.',
+      enabled: true,
+    },
+    {
+      key: ModuleKey.ANNOUNCEMENTS,
+      label: 'Official Announcements',
+      description: 'Verified university, department, and course notices.',
+      enabled: true,
+    },
+  ];
+}
 
 function buildSessions(
   courseId: string,
+  studentIds: string[],
   recordedBy: string,
   datesAndTopics: { date: string; topic: string }[],
   absentMap: Record<number, string[]> = {},
@@ -31,7 +72,7 @@ function buildSessions(
     const records: Record<string, AttendanceStatus> = {};
     const absentees = new Set(absentMap[idx] ?? []);
     const lates = new Set(lateMap[idx] ?? []);
-    for (const sid of STUDENT_IDS) {
+    for (const sid of studentIds) {
       if (absentees.has(sid)) records[sid] = AttendanceStatus.ABSENT;
       else if (lates.has(sid)) records[sid] = AttendanceStatus.LATE;
       else records[sid] = AttendanceStatus.PRESENT;
@@ -68,16 +109,48 @@ function buildMarks(
   }));
 }
 
-export function createSeedDatabase(): UniversityDatabase {
+export const BEACONFIELD_PROFILE: UniversityProfile = {
+  id: 'beaconfield',
+  name: 'Beaconfield University',
+  shortName: 'BU',
+  domain: 'beaconfield.edu',
+  serverEndpoint: 'https://portal-api.beaconfield.edu/uniconnect',
+  department: 'Department of Computer Science',
+  term: 'Fall Semester 2026',
+  campus: 'Main Campus',
+  connectorMode: 'Connector to existing system',
+  accentColor: '#1E3A5F',
+  createdAt: '2026-09-01T08:00:00Z',
+};
+
+export const CRESTVIEW_PROFILE: UniversityProfile = {
+  id: 'crestview',
+  name: 'Crestview Institute of Technology',
+  shortName: 'CIT',
+  domain: 'crestview.edu',
+  serverEndpoint: 'https://uniconnect.crestview.edu/api',
+  department: 'School of Software Engineering',
+  term: 'Fall Semester 2026',
+  campus: 'North Campus',
+  connectorMode: 'Fully hosted on UniConnect',
+  accentColor: '#1F4E46',
+  createdAt: '2026-10-12T10:15:00Z',
+};
+
+export function createBeaconfieldDatabase(): UniversityDatabase {
+  const STUDENT_IDS = [
+    'stu-01',
+    'stu-02',
+    'stu-03',
+    'stu-04',
+    'stu-05',
+    'stu-06',
+    'stu-07',
+    'stu-08',
+  ];
+
   return {
-    university: {
-      name: 'Beaconfield University',
-      shortName: 'BU',
-      department: 'Department of Computer Science',
-      term: 'Fall Semester 2026',
-      campus: 'Main Campus',
-      connectorMode: 'Single-University Prototype',
-    },
+    university: BEACONFIELD_PROFILE,
     users: [
       {
         id: 'stu-01',
@@ -315,6 +388,7 @@ export function createSeedDatabase(): UniversityDatabase {
     attendanceSessions: [
       ...buildSessions(
         'crs-cs201',
+        STUDENT_IDS,
         'Dr. Kamran Siddiqui',
         [
           { date: '2026-12-02', topic: 'Balanced Binary Search Trees (AVL)' },
@@ -336,6 +410,7 @@ export function createSeedDatabase(): UniversityDatabase {
       ),
       ...buildSessions(
         'crs-cs204',
+        STUDENT_IDS,
         'Dr. Kamran Siddiqui',
         [
           { date: '2026-12-01', topic: 'Relational Algebra & Tuple Calculus' },
@@ -357,6 +432,7 @@ export function createSeedDatabase(): UniversityDatabase {
       ),
       ...buildSessions(
         'crs-cs208',
+        STUDENT_IDS,
         'Prof. Sarah Jenkins',
         [
           { date: '2026-12-02', topic: 'Process Scheduling Algorithms' },
@@ -378,6 +454,7 @@ export function createSeedDatabase(): UniversityDatabase {
       ),
       ...buildSessions(
         'crs-eng105',
+        STUDENT_IDS,
         'Dr. Imran Javed',
         [
           { date: '2026-11-27', topic: 'Executive Summary Structure' },
@@ -450,7 +527,8 @@ export function createSeedDatabase(): UniversityDatabase {
         id: 'asg-1',
         courseId: 'crs-cs201',
         title: 'Assignment 4: Campus Route Finder',
-        instructions: 'Implement Dijkstra shortest path on the provided 40-node campus graph and submit your source report explaining runtime complexity.',
+        instructions:
+          'Implement Dijkstra shortest path on the provided 40-node campus graph and submit your source report explaining runtime complexity.',
         dueDate: '2026-12-23',
         maxMarks: 15,
         createdBy: 'Dr. Kamran Siddiqui',
@@ -460,7 +538,8 @@ export function createSeedDatabase(): UniversityDatabase {
         id: 'asg-2',
         courseId: 'crs-cs204',
         title: 'Assignment 3: Schema Normalization Report',
-        instructions: 'Decompose the legacy registration spreadsheet into BCNF tables with functional dependency diagrams and sample SQL DDL.',
+        instructions:
+          'Decompose the legacy registration spreadsheet into BCNF tables with functional dependency diagrams and sample SQL DDL.',
         dueDate: '2026-12-21',
         maxMarks: 15,
         createdBy: 'Dr. Kamran Siddiqui',
@@ -470,7 +549,8 @@ export function createSeedDatabase(): UniversityDatabase {
         id: 'asg-3',
         courseId: 'crs-cs208',
         title: 'Lab Assignment: Page Replacement Simulator',
-        instructions: 'Compare FIFO, LRU, and Optimal replacement fault counts across three memory reference strings.',
+        instructions:
+          'Compare FIFO, LRU, and Optimal replacement fault counts across three memory reference strings.',
         dueDate: '2026-12-26',
         maxMarks: 20,
         createdBy: 'Prof. Sarah Jenkins',
@@ -480,7 +560,8 @@ export function createSeedDatabase(): UniversityDatabase {
         id: 'asg-4',
         courseId: 'crs-eng105',
         title: 'Final Project Documentation Submission',
-        instructions: 'Upload your finalized PDF documentation including problem statement, architecture diagram, and references.',
+        instructions:
+          'Upload your finalized PDF documentation including problem statement, architecture diagram, and references.',
         dueDate: '2026-12-19',
         maxMarks: 25,
         createdBy: 'Dr. Imran Javed',
@@ -580,6 +661,79 @@ export function createSeedDatabase(): UniversityDatabase {
         pinned: false,
       },
     ],
+    messageThreads: [
+      {
+        id: 'thr-1',
+        studentId: 'stu-01',
+        instructorId: 'ins-01',
+        courseId: 'crs-cs201',
+        subject: 'Question on Dijkstra tie-breaking in Assignment 4',
+        topic: MessageTopic.ASSIGNMENT,
+        updatedAt: '2026-12-19T14:15:00Z',
+        readByStudent: false,
+        readByInstructor: true,
+        messages: [
+          {
+            id: 'msg-1',
+            senderId: 'stu-01',
+            senderName: 'Amina Tariq',
+            senderRole: UserRole.STUDENT,
+            body: 'Assalam-o-Alaikum Dr. Siddiqui, when two paths have the exact same total weight in the campus graph, should we break ties alphabetically by node ID?',
+            sentAt: '2026-12-19T10:20:00Z',
+          },
+          {
+            id: 'msg-2',
+            senderId: 'ins-01',
+            senderName: 'Dr. Kamran Siddiqui',
+            senderRole: UserRole.INSTRUCTOR,
+            body: 'Yes, breaking ties lexicographically by node ID keeps output deterministic for grading. Please also mention that assumption in your complexity report.',
+            sentAt: '2026-12-19T14:15:00Z',
+          },
+        ],
+      },
+      {
+        id: 'thr-2',
+        studentId: 'stu-01',
+        instructorId: 'ins-02',
+        courseId: 'crs-cs208',
+        subject: 'Medical note for Dec 9 Operating Systems lecture',
+        topic: MessageTopic.ATTENDANCE,
+        updatedAt: '2026-12-18T11:40:00Z',
+        readByStudent: true,
+        readByInstructor: false,
+        messages: [
+          {
+            id: 'msg-3',
+            senderId: 'stu-01',
+            senderName: 'Amina Tariq',
+            senderRole: UserRole.STUDENT,
+            body: 'Hello Prof. Jenkins, I missed the December 9 lecture due to a fever. I have the clinic slip ready—could I drop it off during your Wednesday office hours?',
+            sentAt: '2026-12-18T11:40:00Z',
+          },
+        ],
+      },
+      {
+        id: 'thr-3',
+        studentId: 'stu-02',
+        instructorId: 'ins-01',
+        courseId: 'crs-cs204',
+        subject: 'Midterm Question 3 marking clarification',
+        topic: MessageTopic.MARKS,
+        updatedAt: '2026-12-17T16:05:00Z',
+        readByStudent: true,
+        readByInstructor: false,
+        messages: [
+          {
+            id: 'msg-4',
+            senderId: 'stu-02',
+            senderName: 'Bilal Hassan',
+            senderRole: UserRole.STUDENT,
+            body: 'Sir, could you review part (b) of Question 3 on my database midterm? I used a valid BCNF decomposition but received partial credit.',
+            sentAt: '2026-12-17T16:05:00Z',
+          },
+        ],
+      },
+    ],
     auditLogs: [
       {
         id: 'aud-1',
@@ -632,37 +786,414 @@ export function createSeedDatabase(): UniversityDatabase {
         details: 'Activated student portal access for Fall Semester 2026.',
       },
     ],
-    modules: [
+    modules: createDefaultModules(),
+  };
+}
+
+export function createCrestviewDatabase(): UniversityDatabase {
+  const STUDENT_IDS = ['cit-stu-01', 'cit-stu-02', 'cit-stu-03', 'cit-stu-04'];
+  return {
+    university: CRESTVIEW_PROFILE,
+    users: [
       {
-        key: ModuleKey.MARKS,
-        label: 'Marks & Results',
-        description: 'View semester grades, GPA, and instructor mark entry.',
-        enabled: true,
+        id: 'cit-stu-01',
+        identifier: 'SE-2026-101',
+        password: 'demo',
+        name: 'Hamza Raza',
+        email: 'hamza.raza@crestview.edu',
+        role: UserRole.STUDENT,
+        department: 'Software Engineering',
+        program: 'B.S. Software Engineering',
+        semester: 4,
+        active: true,
       },
       {
-        key: ModuleKey.ATTENDANCE,
-        label: 'Attendance Tracking',
-        description: 'Session logs, low-attendance alerts, and roll-call tools.',
-        enabled: true,
+        id: 'cit-stu-02',
+        identifier: 'SE-2026-102',
+        password: 'demo',
+        name: 'Elena Morales',
+        email: 'elena.morales@crestview.edu',
+        role: UserRole.STUDENT,
+        department: 'Software Engineering',
+        program: 'B.S. Software Engineering',
+        semester: 4,
+        active: true,
       },
       {
-        key: ModuleKey.COURSES,
-        label: 'Courses & Materials',
-        description: 'Enrolled courses, lecture slides, lab guides, and notes.',
-        enabled: true,
+        id: 'cit-stu-03',
+        identifier: 'SE-2026-103',
+        password: 'demo',
+        name: 'Tariq Mahmood',
+        email: 'tariq.mahmood@crestview.edu',
+        role: UserRole.STUDENT,
+        department: 'Software Engineering',
+        program: 'B.S. Software Engineering',
+        semester: 4,
+        active: true,
       },
       {
-        key: ModuleKey.ASSIGNMENTS,
-        label: 'Assignments',
-        description: 'Deadlines, student submissions, and instructor grading.',
-        enabled: true,
+        id: 'cit-stu-04',
+        identifier: 'SE-2026-104',
+        password: 'demo',
+        name: 'Priya Nair',
+        email: 'priya.nair@crestview.edu',
+        role: UserRole.STUDENT,
+        department: 'Software Engineering',
+        program: 'B.S. Software Engineering',
+        semester: 4,
+        active: true,
       },
       {
-        key: ModuleKey.ANNOUNCEMENTS,
-        label: 'Official Announcements',
-        description: 'Verified university, department, and course notices.',
-        enabled: true,
+        id: 'cit-ins-01',
+        identifier: 'CIT-FAC-21',
+        password: 'demo',
+        name: 'Dr. Hassan Qadir',
+        email: 'h.qadir@crestview.edu',
+        role: UserRole.INSTRUCTOR,
+        department: 'Software Engineering',
+        title: 'Associate Professor',
+        active: true,
+      },
+      {
+        id: 'cit-adm-01',
+        identifier: 'CIT-ADM-01',
+        password: 'demo',
+        name: 'Rachel Bennett',
+        email: 'r.bennett@crestview.edu',
+        role: UserRole.ADMIN,
+        department: 'Office of Academic Affairs',
+        title: 'Dean of Records',
+        active: true,
       },
     ],
+    courses: [
+      {
+        id: 'cit-crs-se301',
+        code: 'SE-301',
+        title: 'Software Architecture & Design',
+        section: 'Section A',
+        creditHours: 3,
+        instructorId: 'cit-ins-01',
+        schedule: 'Mon / Wed · 10:00 – 11:30',
+        room: 'Innovation Wing · Room 305',
+        department: 'Software Engineering',
+        enrolledStudentIds: STUDENT_IDS,
+      },
+      {
+        id: 'cit-crs-se304',
+        code: 'SE-304',
+        title: 'Mobile Application Engineering',
+        section: 'Section A',
+        creditHours: 4,
+        instructorId: 'cit-ins-01',
+        schedule: 'Tue / Thu · 14:00 – 15:30',
+        room: 'Mobile Lab 2',
+        department: 'Software Engineering',
+        enrolledStudentIds: STUDENT_IDS,
+      },
+    ],
+    marks: [
+      ...buildMarks('cit-crs-se301', 'Dr. Hassan Qadir', true, [
+        ['cit-stu-01', 13, 14, 25, 34],
+        ['cit-stu-02', 14, 15, 27, 36],
+        ['cit-stu-03', 11, 12, 22, 29],
+        ['cit-stu-04', 14, 13, 26, 35],
+      ]),
+      ...buildMarks('cit-crs-se304', 'Dr. Hassan Qadir', false, [
+        ['cit-stu-01', 12, 13, 24, 33],
+        ['cit-stu-02', 15, 14, 28, 37],
+        ['cit-stu-03', 10, 11, 20, 27],
+        ['cit-stu-04', 13, 14, 26, 34],
+      ]),
+    ],
+    attendanceSessions: [
+      ...buildSessions(
+        'cit-crs-se301',
+        STUDENT_IDS,
+        'Dr. Hassan Qadir',
+        [
+          { date: '2026-12-08', topic: 'Layered vs Microkernel Architectures' },
+          { date: '2026-12-10', topic: 'REST API Contracts & Versioning' },
+          { date: '2026-12-15', topic: 'Offline-First Sync Patterns' },
+          { date: '2026-12-17', topic: 'Security & Multi-Tenant Isolation' },
+        ],
+        {
+          2: ['cit-stu-03'],
+        },
+        {
+          1: ['cit-stu-01'],
+        }
+      ),
+      ...buildSessions(
+        'cit-crs-se304',
+        STUDENT_IDS,
+        'Dr. Hassan Qadir',
+        [
+          { date: '2026-12-09', topic: 'State Management & Local Persistence' },
+          { date: '2026-12-16', topic: 'Push Notifications & Accessibility' },
+        ],
+        {
+          0: ['cit-stu-03'],
+        }
+      ),
+    ],
+    materials: [
+      {
+        id: 'cit-mat-1',
+        courseId: 'cit-crs-se301',
+        title: 'Week 12: Multi-Tenant API Isolation',
+        type: MaterialType.SLIDES,
+        description: 'Routing strategies and database separation patterns for university systems.',
+        uploadedAt: '2026-12-17',
+        uploadedBy: 'Dr. Hassan Qadir',
+        sizeLabel: '1.9 MB PDF',
+      },
+    ],
+    assignments: [
+      {
+        id: 'cit-asg-1',
+        courseId: 'cit-crs-se301',
+        title: 'Architecture Review: Connector Design',
+        instructions: 'Submit a 3-page document proposing a standard REST connector for legacy campus portals.',
+        dueDate: '2026-12-27',
+        maxMarks: 20,
+        createdBy: 'Dr. Hassan Qadir',
+        createdAt: '2026-12-14',
+      },
+    ],
+    submissions: [],
+    announcements: [
+      {
+        id: 'cit-ann-1',
+        title: 'Welcome to Crestview UniConnect Testing',
+        body: 'This isolated tenant verifies that Crestview students and faculty only see Crestview records, separate from every other participating university.',
+        category: AnnouncementCategory.GENERAL,
+        scope: 'university',
+        authorId: 'cit-adm-01',
+        authorName: 'Rachel Bennett',
+        authorRole: UserRole.ADMIN,
+        createdAt: '2026-12-18T12:00:00Z',
+        pinned: true,
+      },
+    ],
+    messageThreads: [
+      {
+        id: 'cit-thr-1',
+        studentId: 'cit-stu-01',
+        instructorId: 'cit-ins-01',
+        courseId: 'cit-crs-se301',
+        subject: 'Connector payload format for Architecture Review',
+        topic: MessageTopic.ASSIGNMENT,
+        updatedAt: '2026-12-19T09:15:00Z',
+        readByStudent: true,
+        readByInstructor: false,
+        messages: [
+          {
+            id: 'cit-msg-1',
+            senderId: 'cit-stu-01',
+            senderName: 'Hamza Raza',
+            senderRole: UserRole.STUDENT,
+            body: 'Hi Dr. Qadir, should our connector design document include authentication token refresh sequences?',
+            sentAt: '2026-12-19T09:15:00Z',
+          },
+        ],
+      },
+    ],
+    auditLogs: [
+      {
+        id: 'cit-aud-1',
+        timestamp: '2026-12-18T12:00:00Z',
+        actorId: 'cit-adm-01',
+        actorName: 'Rachel Bennett',
+        actorRole: UserRole.ADMIN,
+        action: 'University Onboarded',
+        target: 'Crestview Institute of Technology',
+        details: 'Initialized isolated tenant database on UniConnect testing directory.',
+      },
+    ],
+    modules: createDefaultModules(),
   };
+}
+
+export interface NewUniversityInput {
+  name: string;
+  shortName: string;
+  domain: string;
+  serverEndpoint: string;
+  department: string;
+  term: string;
+  campus: string;
+  connectorMode: 'Connector to existing system' | 'Fully hosted on UniConnect';
+  accentColor: string;
+  adminName: string;
+  adminIdentifier: string;
+  instructorName?: string;
+  studentName?: string;
+}
+
+export function createNewUniversityDatabase(input: NewUniversityInput): UniversityDatabase {
+  const slug = input.name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 24);
+  const id = `${slug || 'uni'}-${Date.now().toString(36).slice(-4)}`;
+  const codePrefix = input.shortName.trim().toUpperCase().slice(0, 5) || 'UNI';
+  const cleanDomain = input.domain.trim().toLowerCase() || `${slug || 'campus'}.edu`;
+  const nowIso = new Date().toISOString();
+
+  const profile: UniversityProfile = {
+    id,
+    name: input.name.trim(),
+    shortName: codePrefix,
+    domain: cleanDomain,
+    serverEndpoint:
+      input.serverEndpoint.trim() || `https://api.${cleanDomain}/uniconnect`,
+    department: input.department.trim() || 'Academic Affairs',
+    term: input.term.trim() || 'Fall Semester 2026',
+    campus: input.campus.trim() || 'Main Campus',
+    connectorMode: input.connectorMode,
+    accentColor: input.accentColor || '#1E3A5F',
+    createdAt: nowIso,
+  };
+
+  const adminId = `${id}-adm-01`;
+  const insId = `${id}-ins-01`;
+  const stuId = `${id}-stu-01`;
+  const courseId = `${id}-crs-101`;
+
+  const adminName = input.adminName.trim() || 'University Administrator';
+  const adminIdentifier = input.adminIdentifier.trim().toUpperCase() || `${codePrefix}-ADM-01`;
+  const instructorName = input.instructorName?.trim() || 'Dr. Samina Akhtar';
+  const studentName = input.studentName?.trim() || 'Zaid Ali';
+
+  return {
+    university: profile,
+    users: [
+      {
+        id: stuId,
+        identifier: `${codePrefix}-2026-001`,
+        password: 'demo',
+        name: studentName,
+        email: `student@${cleanDomain}`,
+        role: UserRole.STUDENT,
+        department: profile.department,
+        program: `B.S. ${profile.department}`,
+        semester: 1,
+        active: true,
+      },
+      {
+        id: insId,
+        identifier: `${codePrefix}-FAC-01`,
+        password: 'demo',
+        name: instructorName,
+        email: `faculty@${cleanDomain}`,
+        role: UserRole.INSTRUCTOR,
+        department: profile.department,
+        title: 'Faculty Instructor',
+        active: true,
+      },
+      {
+        id: adminId,
+        identifier: adminIdentifier,
+        password: 'demo',
+        name: adminName,
+        email: `admin@${cleanDomain}`,
+        role: UserRole.ADMIN,
+        department: 'Academic Registry',
+        title: 'University Administrator',
+        active: true,
+      },
+    ],
+    courses: [
+      {
+        id: courseId,
+        code: `${codePrefix}-101`,
+        title: `Foundations of ${profile.department}`,
+        section: 'Section A',
+        creditHours: 3,
+        instructorId: insId,
+        schedule: 'Mon / Wed · 10:00 – 11:30',
+        room: `${profile.campus} · Room 101`,
+        department: profile.department,
+        enrolledStudentIds: [stuId],
+      },
+    ],
+    marks: [
+      {
+        id: `mrk-${courseId}-${stuId}`,
+        courseId,
+        studentId: stuId,
+        quiz: 12,
+        assignment: 13,
+        midterm: 24,
+        final: 32,
+        published: true,
+        updatedAt: nowIso,
+        updatedBy: instructorName,
+      },
+    ],
+    attendanceSessions: [
+      {
+        id: `att-${courseId}-1`,
+        courseId,
+        date: nowIso.slice(0, 10),
+        topic: 'Course Orientation & Syllabus',
+        records: { [stuId]: AttendanceStatus.PRESENT },
+        recordedBy: instructorName,
+        updatedAt: nowIso,
+      },
+    ],
+    materials: [
+      {
+        id: `mat-${courseId}-1`,
+        courseId,
+        title: `${codePrefix}-101 Syllabus & Testing Guide`,
+        type: MaterialType.SYLLABUS,
+        description: `Starter course handbook prepared for ${profile.name} testing.`,
+        uploadedAt: nowIso.slice(0, 10),
+        uploadedBy: instructorName,
+        sizeLabel: '520 KB PDF',
+      },
+    ],
+    assignments: [],
+    submissions: [],
+    announcements: [
+      {
+        id: `ann-${id}-welcome`,
+        title: `${profile.name} connected to UniConnect`,
+        body: `This university tenant is live in the testing environment using ${profile.connectorMode}. All student, instructor, and audit records stay strictly isolated under ${profile.serverEndpoint}.`,
+        category: AnnouncementCategory.GENERAL,
+        scope: 'university',
+        authorId: adminId,
+        authorName: adminName,
+        authorRole: UserRole.ADMIN,
+        createdAt: nowIso,
+        pinned: true,
+      },
+    ],
+    messageThreads: [],
+    auditLogs: [
+      {
+        id: `aud-${id}-init`,
+        timestamp: nowIso,
+        actorId: adminId,
+        actorName: adminName,
+        actorRole: UserRole.ADMIN,
+        action: 'University Registered',
+        target: profile.name,
+        details: `Added to UniConnect directory via ${profile.connectorMode} (${profile.serverEndpoint}).`,
+      },
+    ],
+    modules: createDefaultModules(),
+  };
+}
+
+export function createInitialDirectory(): UniversityProfile[] {
+  return [BEACONFIELD_PROFILE, CRESTVIEW_PROFILE];
+}
+
+export function createSeedDatabaseByUniversityId(uniId: string): UniversityDatabase {
+  if (uniId === CRESTVIEW_PROFILE.id) return createCrestviewDatabase();
+  return createBeaconfieldDatabase();
 }

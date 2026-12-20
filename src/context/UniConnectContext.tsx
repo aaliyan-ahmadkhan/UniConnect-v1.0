@@ -1,5 +1,11 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { createSeedDatabase } from '../data/seedData';
+import {
+  BEACONFIELD_PROFILE,
+  createInitialDirectory,
+  createNewUniversityDatabase,
+  createSeedDatabaseByUniversityId,
+  NewUniversityInput,
+} from '../data/seedData';
 import {
   Announcement,
   AnnouncementCategory,
@@ -12,21 +18,24 @@ import {
   CourseMark,
   CourseMaterial,
   MaterialType,
+  MessageTopic,
   ModuleKey,
   PendingSyncItem,
+  TeacherMessageThread,
+  ThreadMessage,
   UniversityDatabase,
+  UniversityProfile,
   UserRecord,
   UserRole,
 } from '../types/uniconnect';
 
-const STORAGE_KEYS = {
-  SERVER_DB: 'uniconnect_uni_server_v1',
-  DEVICE_CACHE: 'uniconnect_device_cache_v1',
-  LAST_SYNC: 'uniconnect_last_sync_v1',
-  SYNC_QUEUE: 'uniconnect_sync_queue_v1',
-  SESSION_USER_ID: 'uniconnect_session_user_v1',
-  READ_ANNOUNCEMENTS: 'uniconnect_read_notices_v1',
-} as const;
+const DIRECTORY_KEY = 'uniconnect_directory_v2';
+const ACTIVE_UNI_KEY = 'uniconnect_active_uni_v2';
+const SESSION_USER_KEY = 'uniconnect_session_user_v2';
+
+function uniKey(prefix: string, uniId: string): string {
+  return `uniconnect_${prefix}_v2_${uniId}`;
+}
 
 export interface ToastNotice {
   id: string;
@@ -35,6 +44,13 @@ export interface ToastNotice {
 }
 
 interface UniConnectContextValue {
+  // Multi-university directory
+  universities: UniversityProfile[];
+  selectedUniversityId: string;
+  activeUniversity: UniversityProfile;
+  selectUniversity: (uniId: string) => void;
+  addUniversity: (input: NewUniversityInput) => { ok: boolean; error?: string; university?: UniversityProfile };
+
   // Data shown in UI (reads from device cache first — offline-first)
   db: UniversityDatabase;
   currentUser: UserRecord | null;
@@ -43,6 +59,7 @@ interface UniConnectContextValue {
   lastSyncedAt: string;
   pendingSync: PendingSyncItem[];
   readAnnouncementIds: string[];
+  unreadMessagesCount: number;
   toasts: ToastNotice[];
   dismissToast: (id: string) => void;
 
@@ -53,7 +70,7 @@ interface UniConnectContextValue {
   // Offline simulation & sync
   toggleOffline: () => void;
   syncNow: () => void;
-  resetPrototypeData: () => void;
+  resetTestData: () => void;
 
   // Module helpers
   isModuleEnabled: (key: ModuleKey) => boolean;
@@ -63,6 +80,17 @@ interface UniConnectContextValue {
   submitAssignment: (assignmentId: string, fileName: string, notes: string) => void;
   markAnnouncementRead: (announcementId: string) => void;
   markAllAnnouncementsRead: () => void;
+
+  // Contact Teacher messaging (Student & Instructor)
+  startMessageThread: (input: {
+    courseId: string;
+    instructorId: string;
+    subject: string;
+    topic: MessageTopic;
+    body: string;
+  }) => void;
+  replyToMessageThread: (threadId: string, body: string) => void;
+  markThreadRead: (threadId: string) => void;
 
   // Instructor actions
   saveAttendanceSession: (
@@ -140,7 +168,7 @@ function writeJson(key: string, value: unknown): void {
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    // Ignore storage quota errors in prototype
+    // Ignore quota errors in local testing storage
   }
 }
 
@@ -148,41 +176,83 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-export function UniConnectProvider({ children }: { children: ReactNode }) {
-  const [serverDb, setServerDb] = useState<UniversityDatabase>(() => {
-    const existing = readJson<UniversityDatabase | null>(STORAGE_KEYS.SERVER_DB, null);
-    if (existing && existing.users && existing.courses) return existing;
-    const seeded = createSeedDatabase();
-    writeJson(STORAGE_KEYS.SERVER_DB, seeded);
-    return seeded;
-  });
+function loadServerDb(uniId: string): UniversityDatabase {
+  const saved = readJson<UniversityDatabase | null>(uniKey('server', uniId), null);
+  if (saved && saved.users && saved.courses) {
+    // Ensure messageThreads exists if migrating older records
+    return {
+      ...saved,
+      messageThreads: saved.messageThreads ?? [],
+    };
+  }
+  const seeded = createSeedDatabaseByUniversityId(uniId);
+  writeJson(uniKey('server', uniId), seeded);
+  return seeded;
+}
 
-  const [cacheDb, setCacheDb] = useState<UniversityDatabase>(() => {
-    const existing = readJson<UniversityDatabase | null>(STORAGE_KEYS.DEVICE_CACHE, null);
-    if (existing && existing.users && existing.courses) return existing;
-    const initial = readJson<UniversityDatabase | null>(STORAGE_KEYS.SERVER_DB, null) ?? createSeedDatabase();
-    writeJson(STORAGE_KEYS.DEVICE_CACHE, initial);
+function loadCacheDb(uniId: string): UniversityDatabase {
+  const saved = readJson<UniversityDatabase | null>(uniKey('cache', uniId), null);
+  if (saved && saved.users && saved.courses) {
+    return {
+      ...saved,
+      messageThreads: saved.messageThreads ?? [],
+    };
+  }
+  const initial = loadServerDb(uniId);
+  writeJson(uniKey('cache', uniId), initial);
+  return initial;
+}
+
+export function UniConnectProvider({ children }: { children: ReactNode }) {
+  const [universities, setUniversities] = useState<UniversityProfile[]>(() => {
+    const existing = readJson<UniversityProfile[] | null>(DIRECTORY_KEY, null);
+    if (existing && existing.length > 0) return existing;
+    const initial = createInitialDirectory();
+    writeJson(DIRECTORY_KEY, initial);
+    // Pre-seed both default university isolated stores
+    writeJson(uniKey('server', initial[0].id), createSeedDatabaseByUniversityId(initial[0].id));
+    writeJson(uniKey('server', initial[1].id), createSeedDatabaseByUniversityId(initial[1].id));
     return initial;
   });
 
+  const [selectedUniversityId, setSelectedUniversityId] = useState<string>(() => {
+    const saved = localStorage.getItem(ACTIVE_UNI_KEY);
+    return saved || BEACONFIELD_PROFILE.id;
+  });
+
+  // Resolve valid university ID if storage changed
+  const safeUniId = useMemo(() => {
+    return universities.some((u) => u.id === selectedUniversityId)
+      ? selectedUniversityId
+      : universities[0].id;
+  }, [selectedUniversityId, universities]);
+
+  const activeUniversity = useMemo(
+    () => universities.find((u) => u.id === safeUniId) ?? universities[0],
+    [safeUniId, universities]
+  );
+
+  const [serverDb, setServerDb] = useState<UniversityDatabase>(() => loadServerDb(safeUniId));
+  const [cacheDb, setCacheDb] = useState<UniversityDatabase>(() => loadCacheDb(safeUniId));
+
   const [lastSyncedAt, setLastSyncedAt] = useState<string>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.LAST_SYNC);
+    const saved = localStorage.getItem(uniKey('sync', safeUniId));
     if (saved) return saved;
     const now = new Date().toISOString();
-    localStorage.setItem(STORAGE_KEYS.LAST_SYNC, now);
+    localStorage.setItem(uniKey('sync', safeUniId), now);
     return now;
   });
 
   const [pendingSync, setPendingSync] = useState<PendingSyncItem[]>(() =>
-    readJson<PendingSyncItem[]>(STORAGE_KEYS.SYNC_QUEUE, [])
-  );
-
-  const [sessionUserId, setSessionUserId] = useState<string | null>(() =>
-    localStorage.getItem(STORAGE_KEYS.SESSION_USER_ID)
+    readJson<PendingSyncItem[]>(uniKey('queue', safeUniId), [])
   );
 
   const [readAnnouncementIds, setReadAnnouncementIds] = useState<string[]>(() =>
-    readJson<string[]>(STORAGE_KEYS.READ_ANNOUNCEMENTS, ['ann-3', 'ann-4'])
+    readJson<string[]>(uniKey('read', safeUniId), ['ann-3', 'ann-4'])
+  );
+
+  const [sessionUserId, setSessionUserId] = useState<string | null>(() =>
+    localStorage.getItem(SESSION_USER_KEY)
   );
 
   const [isOffline, setIsOffline] = useState(false);
@@ -194,34 +264,129 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
     setToasts((prev) => [...prev.slice(-2), { id, title, tone }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3400);
+    }, 3600);
   }, []);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Persist server DB, cache DB, sync queue, and read notices
+  // Persist directory & active university
   useEffect(() => {
-    writeJson(STORAGE_KEYS.SERVER_DB, serverDb);
-  }, [serverDb]);
+    writeJson(DIRECTORY_KEY, universities);
+  }, [universities]);
 
   useEffect(() => {
-    writeJson(STORAGE_KEYS.DEVICE_CACHE, cacheDb);
-  }, [cacheDb]);
+    localStorage.setItem(ACTIVE_UNI_KEY, safeUniId);
+  }, [safeUniId]);
+
+  // Persist active university's isolated serverDb, cacheDb, queue, and read notices
+  useEffect(() => {
+    if (serverDb.university.id === safeUniId) {
+      writeJson(uniKey('server', safeUniId), serverDb);
+    }
+  }, [safeUniId, serverDb]);
 
   useEffect(() => {
-    writeJson(STORAGE_KEYS.SYNC_QUEUE, pendingSync);
-  }, [pendingSync]);
+    if (cacheDb.university.id === safeUniId) {
+      writeJson(uniKey('cache', safeUniId), cacheDb);
+    }
+  }, [safeUniId, cacheDb]);
 
   useEffect(() => {
-    writeJson(STORAGE_KEYS.READ_ANNOUNCEMENTS, readAnnouncementIds);
-  }, [readAnnouncementIds]);
+    writeJson(uniKey('queue', safeUniId), pendingSync);
+  }, [pendingSync, safeUniId]);
+
+  useEffect(() => {
+    writeJson(uniKey('read', safeUniId), readAnnouncementIds);
+  }, [readAnnouncementIds, safeUniId]);
+
+  // Load isolated database whenever switching active university
+  const loadTenantIntoState = useCallback((uniId: string) => {
+    const nextServer = loadServerDb(uniId);
+    const nextCache = loadCacheDb(uniId);
+    setSelectedUniversityId(uniId);
+    setServerDb(nextServer);
+    setCacheDb(nextCache);
+    setPendingSync(readJson<PendingSyncItem[]>(uniKey('queue', uniId), []));
+    setReadAnnouncementIds(readJson<string[]>(uniKey('read', uniId), []));
+    const savedSync = localStorage.getItem(uniKey('sync', uniId)) ?? new Date().toISOString();
+    setLastSyncedAt(savedSync);
+  }, []);
+
+  const selectUniversity = useCallback(
+    (uniId: string) => {
+      if (uniId === safeUniId) return;
+      if (!universities.some((u) => u.id === uniId)) return;
+      // Switching universities clears any active user session to enforce isolation
+      setSessionUserId(null);
+      localStorage.removeItem(SESSION_USER_KEY);
+      loadTenantIntoState(uniId);
+    },
+    [loadTenantIntoState, safeUniId, universities]
+  );
+
+  const addUniversity = useCallback(
+    (
+      input: NewUniversityInput
+    ): { ok: boolean; error?: string; university?: UniversityProfile } => {
+      const trimmedName = input.name.trim();
+      if (!trimmedName) {
+        return { ok: false, error: 'Please enter the university name.' };
+      }
+      if (
+        universities.some((u) => u.name.toLowerCase() === trimmedName.toLowerCase())
+      ) {
+        return { ok: false, error: 'A university with that name is already registered.' };
+      }
+
+      const newDb = createNewUniversityDatabase(input);
+      const profile = newDb.university;
+
+      // Save isolated server & cache records for the new university
+      writeJson(uniKey('server', profile.id), newDb);
+      writeJson(uniKey('cache', profile.id), newDb);
+      writeJson(uniKey('queue', profile.id), []);
+      writeJson(uniKey('read', profile.id), []);
+      localStorage.setItem(uniKey('sync', profile.id), new Date().toISOString());
+
+      setUniversities((prev) => [...prev, profile]);
+
+      // If user is on the login screen (logged out), select the new university immediately for testing
+      if (!sessionUserId) {
+        setSelectedUniversityId(profile.id);
+        setServerDb(newDb);
+        setCacheDb(newDb);
+        setPendingSync([]);
+        setReadAnnouncementIds([]);
+        setLastSyncedAt(new Date().toISOString());
+      }
+
+      pushToast(`${profile.name} added to the UniConnect directory.`, 'success');
+      return { ok: true, university: profile };
+    },
+    [pushToast, sessionUserId, universities]
+  );
 
   const currentUser = useMemo(() => {
     if (!sessionUserId) return null;
     return cacheDb.users.find((u) => u.id === sessionUserId) ?? null;
   }, [cacheDb.users, sessionUserId]);
+
+  const unreadMessagesCount = useMemo(() => {
+    if (!currentUser) return 0;
+    if (currentUser.role === UserRole.STUDENT) {
+      return cacheDb.messageThreads.filter(
+        (t) => t.studentId === currentUser.id && !t.readByStudent
+      ).length;
+    }
+    if (currentUser.role === UserRole.INSTRUCTOR) {
+      return cacheDb.messageThreads.filter(
+        (t) => t.instructorId === currentUser.id && !t.readByInstructor
+      ).length;
+    }
+    return 0;
+  }, [cacheDb.messageThreads, currentUser]);
 
   const createAudit = useCallback(
     (action: string, target: string, details: string): AuditLogEntry => {
@@ -240,7 +405,6 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
     [currentUser, serverDb.users]
   );
 
-  // Commits a mutation immediately when online, or caches locally + queues when offline
   const commitMutation = useCallback(
     (
       updater: (draft: UniversityDatabase) => UniversityDatabase,
@@ -259,7 +423,6 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
         return next;
       };
 
-      // Always update local device cache immediately (offline-first UX)
       setCacheDb(applyWithAudit);
 
       if (isOffline) {
@@ -275,66 +438,65 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
         setServerDb(applyWithAudit);
         const now = new Date().toISOString();
         setLastSyncedAt(now);
-        localStorage.setItem(STORAGE_KEYS.LAST_SYNC, now);
+        localStorage.setItem(uniKey('sync', safeUniId), now);
         if (successMessage) pushToast(successMessage, 'success');
       }
     },
-    [currentUser?.name, isOffline, pushToast]
+    [currentUser?.name, isOffline, pushToast, safeUniId]
   );
 
-  // Flush pending offline actions to the university server when reconnecting
   const syncNow = useCallback(() => {
     if (isOffline) {
-      pushToast('University server is still unreachable. Showing cached data.', 'warning');
+      pushToast(`${activeUniversity.name} server is unreachable. Showing cached data.`, 'warning');
       return;
     }
     setIsSyncing(true);
     window.setTimeout(() => {
-      setServerDb(() => {
-        const syncAudit: AuditLogEntry[] =
-          pendingSync.length > 0
-            ? [
-                {
-                  id: makeId('aud'),
-                  timestamp: new Date().toISOString(),
-                  actorId: currentUser?.id ?? 'system',
-                  actorName: currentUser?.name ?? 'Sync Service',
-                  actorRole: currentUser?.role ?? UserRole.ADMIN,
-                  action: 'Offline Queue Synced',
-                  target: 'University Server',
-                  details: `Synced ${pendingSync.length} queued offline update${pendingSync.length === 1 ? '' : 's'}.`,
-                },
-              ]
-            : [];
-        const syncedState: UniversityDatabase = {
-          ...cacheDb,
-          auditLogs: [...syncAudit, ...cacheDb.auditLogs],
-        };
-        setCacheDb(syncedState);
-        return syncedState;
-      });
       const count = pendingSync.length;
+      const syncAudit: AuditLogEntry[] =
+        count > 0
+          ? [
+              {
+                id: makeId('aud'),
+                timestamp: new Date().toISOString(),
+                actorId: currentUser?.id ?? 'system',
+                actorName: currentUser?.name ?? 'Sync Service',
+                actorRole: currentUser?.role ?? UserRole.ADMIN,
+                action: 'Offline Queue Synced',
+                target: `${activeUniversity.shortName} Server`,
+                details: `Synced ${count} queued offline update${count === 1 ? '' : 's'}.`,
+              },
+            ]
+          : [];
+      const syncedState: UniversityDatabase = {
+        ...cacheDb,
+        auditLogs: [...syncAudit, ...cacheDb.auditLogs],
+      };
+      setServerDb(syncedState);
+      setCacheDb(syncedState);
       setPendingSync([]);
       const now = new Date().toISOString();
       setLastSyncedAt(now);
-      localStorage.setItem(STORAGE_KEYS.LAST_SYNC, now);
+      localStorage.setItem(uniKey('sync', safeUniId), now);
       setIsSyncing(false);
       pushToast(
         count > 0
-          ? `Synced ${count} offline change${count === 1 ? '' : 's'} with Beaconfield University.`
+          ? `Synced ${count} offline change${count === 1 ? '' : 's'} with ${activeUniversity.name}.`
           : 'All records are up to date.',
         'success'
       );
-    }, 550);
-  }, [cacheDb, currentUser, isOffline, pendingSync.length, pushToast]);
+    }, 500);
+  }, [activeUniversity, cacheDb, currentUser, isOffline, pendingSync.length, pushToast, safeUniId]);
 
   const toggleOffline = useCallback(() => {
     setIsOffline((prev) => {
       const next = !prev;
       if (next) {
-        pushToast('Simulated server outage. Reading from local offline cache.', 'warning');
+        pushToast(
+          `Simulated outage for ${activeUniversity.shortName}. Reading from local offline cache.`,
+          'warning'
+        );
       } else {
-        // Trigger automatic sync when coming back online
         window.setTimeout(() => {
           setIsSyncing(true);
           window.setTimeout(() => {
@@ -345,10 +507,10 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
                     id: makeId('aud'),
                     timestamp: new Date().toISOString(),
                     actorId: currentUser?.id ?? 'system',
-                    actorName: currentUser?.name ?? 'Sync Engine',
+                    actorName: currentUser?.name ?? 'Sync Service',
                     actorRole: currentUser?.role ?? UserRole.INSTRUCTOR,
                     action: 'Offline Queue Synced',
-                    target: 'University Server',
+                    target: `${activeUniversity.shortName} Server`,
                     details: `Synced ${currentQueue.length} offline action${currentQueue.length === 1 ? '' : 's'} after reconnect.`,
                   };
                   const merged = {
@@ -367,20 +529,20 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
                   setCacheDb(latestServer);
                   return latestServer;
                 });
-                pushToast('Server restored. Local cache refreshed.', 'success');
+                pushToast(`${activeUniversity.name} server restored. Cache refreshed.`, 'success');
               }
               return [];
             });
             const now = new Date().toISOString();
             setLastSyncedAt(now);
-            localStorage.setItem(STORAGE_KEYS.LAST_SYNC, now);
+            localStorage.setItem(uniKey('sync', safeUniId), now);
             setIsSyncing(false);
-          }, 500);
+          }, 480);
         }, 60);
       }
       return next;
     });
-  }, [currentUser, pushToast]);
+  }, [activeUniversity, currentUser, pushToast, safeUniId]);
 
   const login = useCallback(
     (identifier: string, password: string): { ok: boolean; error?: string } => {
@@ -390,46 +552,60 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
         (u) => u.identifier.toLowerCase() === normalized && u.password === password
       );
       if (!found) {
-        return { ok: false, error: 'Invalid roll number / staff ID or password.' };
+        return {
+          ok: false,
+          error: `No matching account found on ${activeUniversity.name}. Check your ID and password.`,
+        };
       }
       if (!found.active) {
-        return { ok: false, error: 'This account is currently deactivated. Contact the registrar.' };
+        return { ok: false, error: 'This account is currently suspended. Contact the registrar.' };
       }
-      // On login, hydrate device cache from the university server if online
       if (!isOffline) {
         setCacheDb(serverDb);
         const now = new Date().toISOString();
         setLastSyncedAt(now);
-        localStorage.setItem(STORAGE_KEYS.LAST_SYNC, now);
+        localStorage.setItem(uniKey('sync', safeUniId), now);
       }
       setSessionUserId(found.id);
-      localStorage.setItem(STORAGE_KEYS.SESSION_USER_ID, found.id);
+      localStorage.setItem(SESSION_USER_KEY, found.id);
       return { ok: true };
     },
-    [cacheDb, isOffline, serverDb]
+    [activeUniversity.name, cacheDb, isOffline, safeUniId, serverDb]
   );
 
   const logout = useCallback(() => {
-    // Per documentation Section 10: erase active device session cache on logout
+    // Erase active device session cache for security
     setSessionUserId(null);
-    localStorage.removeItem(STORAGE_KEYS.SESSION_USER_ID);
-    localStorage.removeItem(STORAGE_KEYS.DEVICE_CACHE);
-    // Keep serverDb intact so edits persist across demo role switches; re-seed cache for next offline preview
+    localStorage.removeItem(SESSION_USER_KEY);
+    localStorage.removeItem(uniKey('cache', safeUniId));
     setCacheDb(serverDb);
     pushToast('Signed out. Local session cache cleared.', 'info');
-  }, [pushToast, serverDb]);
+  }, [pushToast, safeUniId, serverDb]);
 
-  const resetPrototypeData = useCallback(() => {
-    const fresh = createSeedDatabase();
-    setServerDb(fresh);
-    setCacheDb(fresh);
+  const resetTestData = useCallback(() => {
+    const freshDir = createInitialDirectory();
+    setUniversities(freshDir);
+    writeJson(DIRECTORY_KEY, freshDir);
+    const bf = createSeedDatabaseByUniversityId(freshDir[0].id);
+    const cv = createSeedDatabaseByUniversityId(freshDir[1].id);
+    writeJson(uniKey('server', freshDir[0].id), bf);
+    writeJson(uniKey('cache', freshDir[0].id), bf);
+    writeJson(uniKey('queue', freshDir[0].id), []);
+    writeJson(uniKey('server', freshDir[1].id), cv);
+    writeJson(uniKey('cache', freshDir[1].id), cv);
+    writeJson(uniKey('queue', freshDir[1].id), []);
+    setSelectedUniversityId(freshDir[0].id);
+    setServerDb(bf);
+    setCacheDb(bf);
     setPendingSync([]);
     setIsOffline(false);
+    setSessionUserId(null);
+    localStorage.removeItem(SESSION_USER_KEY);
     const now = new Date().toISOString();
     setLastSyncedAt(now);
-    localStorage.setItem(STORAGE_KEYS.LAST_SYNC, now);
+    localStorage.setItem(uniKey('sync', freshDir[0].id), now);
     setReadAnnouncementIds(['ann-3', 'ann-4']);
-    pushToast('Prototype reset to default Beaconfield University data.', 'info');
+    pushToast('Testing environment reset to default universities.', 'info');
   }, [pushToast]);
 
   const isModuleEnabled = useCallback(
@@ -459,12 +635,12 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
         createAudit(
           nextState ? 'Module Enabled' : 'Module Disabled',
           targetMod.label,
-          `Turned ${nextState ? 'ON' : 'OFF'} for all university users.`
+          `Turned ${nextState ? 'ON' : 'OFF'} for ${activeUniversity.name}.`
         ),
         `${targetMod.label} turned ${nextState ? 'on' : 'off'}.`
       );
     },
-    [cacheDb.modules, commitMutation, createAudit]
+    [activeUniversity.name, cacheDb.modules, commitMutation, createAudit]
   );
 
   const submitAssignment = useCallback(
@@ -524,6 +700,126 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
   const markAllAnnouncementsRead = useCallback(() => {
     setReadAnnouncementIds(cacheDb.announcements.map((a) => a.id));
   }, [cacheDb.announcements]);
+
+  // Contact Teacher messaging handlers
+  const startMessageThread = useCallback(
+    (input: {
+      courseId: string;
+      instructorId: string;
+      subject: string;
+      topic: MessageTopic;
+      body: string;
+    }) => {
+      if (!currentUser || !input.subject.trim() || !input.body.trim()) return;
+      const now = new Date().toISOString();
+      const instructor = cacheDb.users.find((u) => u.id === input.instructorId);
+      const course = cacheDb.courses.find((c) => c.id === input.courseId);
+
+      const newMsg: ThreadMessage = {
+        id: makeId('msg'),
+        senderId: currentUser.id,
+        senderName: currentUser.name,
+        senderRole: currentUser.role,
+        body: input.body.trim(),
+        sentAt: now,
+      };
+      const newThread: TeacherMessageThread = {
+        id: makeId('thr'),
+        studentId: currentUser.id,
+        instructorId: input.instructorId,
+        courseId: input.courseId,
+        subject: input.subject.trim(),
+        topic: input.topic,
+        messages: [newMsg],
+        updatedAt: now,
+        readByStudent: true,
+        readByInstructor: false,
+      };
+
+      commitMutation(
+        (prev) => ({
+          ...prev,
+          messageThreads: [newThread, ...prev.messageThreads],
+        }),
+        {
+          kind: 'message',
+          summary: `Message to ${instructor?.name ?? 'teacher'} (${course?.code ?? ''})`,
+          payload: { subject: newThread.subject },
+        },
+        createAudit(
+          'Message Sent',
+          `${course?.code ?? 'Course'} · ${instructor?.name ?? 'Instructor'}`,
+          `Started thread "${newThread.subject}" (${newThread.topic}).`
+        ),
+        `Message sent to ${instructor?.name ?? 'your teacher'}.`
+      );
+    },
+    [cacheDb.courses, cacheDb.users, commitMutation, createAudit, currentUser]
+  );
+
+  const replyToMessageThread = useCallback(
+    (threadId: string, body: string) => {
+      if (!currentUser || !body.trim()) return;
+      const thread = cacheDb.messageThreads.find((t) => t.id === threadId);
+      if (!thread) return;
+      const now = new Date().toISOString();
+      const newMsg: ThreadMessage = {
+        id: makeId('msg'),
+        senderId: currentUser.id,
+        senderName: currentUser.name,
+        senderRole: currentUser.role,
+        body: body.trim(),
+        sentAt: now,
+      };
+
+      commitMutation(
+        (prev) => ({
+          ...prev,
+          messageThreads: prev.messageThreads.map((t) =>
+            t.id === threadId
+              ? {
+                  ...t,
+                  messages: [...t.messages, newMsg],
+                  updatedAt: now,
+                  readByStudent: currentUser.role === UserRole.STUDENT,
+                  readByInstructor: currentUser.role === UserRole.INSTRUCTOR,
+                }
+              : t
+          ),
+        }),
+        {
+          kind: 'message',
+          summary: `Reply on "${thread.subject}"`,
+          payload: { threadId },
+        },
+        undefined,
+        'Reply sent.'
+      );
+    },
+    [cacheDb.messageThreads, commitMutation, currentUser]
+  );
+
+  const markThreadRead = useCallback(
+    (threadId: string) => {
+      if (!currentUser) return;
+      const updateFn = (prev: UniversityDatabase): UniversityDatabase => ({
+        ...prev,
+        messageThreads: prev.messageThreads.map((t) =>
+          t.id === threadId
+            ? {
+                ...t,
+                readByStudent: currentUser.role === UserRole.STUDENT ? true : t.readByStudent,
+                readByInstructor:
+                  currentUser.role === UserRole.INSTRUCTOR ? true : t.readByInstructor,
+              }
+            : t
+        ),
+      });
+      setCacheDb(updateFn);
+      if (!isOffline) setServerDb(updateFn);
+    },
+    [currentUser, isOffline]
+  );
 
   const saveAttendanceSession = useCallback(
     (
@@ -782,7 +1078,11 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
         },
         createAudit(
           'Announcement Published',
-          course ? `${course.code} · ${course.section}` : input.scope === 'university' ? 'University-Wide' : currentUser.department,
+          course
+            ? `${course.code} · ${course.section}`
+            : input.scope === 'university'
+              ? 'University-Wide'
+              : currentUser.department,
           `Published "${notice.title}" (${notice.category}).`
         ),
         'Announcement posted.'
@@ -801,7 +1101,9 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
       }
       const newUser: UserRecord = {
         ...user,
-        id: makeId(user.role === UserRole.STUDENT ? 'stu' : user.role === UserRole.INSTRUCTOR ? 'ins' : 'adm'),
+        id: makeId(
+          user.role === UserRole.STUDENT ? 'stu' : user.role === UserRole.INSTRUCTOR ? 'ins' : 'adm'
+        ),
         identifier: user.identifier.trim(),
         name: user.name.trim(),
         email: user.email.trim(),
@@ -876,7 +1178,7 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
         instructorId: input.instructorId,
         schedule: input.schedule.trim() || 'TBD',
         room: input.room.trim() || 'TBD',
-        department: input.department.trim() || 'Computer Science',
+        department: input.department.trim() || activeUniversity.department,
         enrolledStudentIds: studentIds,
       };
       commitMutation(
@@ -894,10 +1196,15 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
         `${newCourse.code} added to catalog.`
       );
     },
-    [cacheDb.users, commitMutation, createAudit]
+    [activeUniversity.department, cacheDb.users, commitMutation, createAudit]
   );
 
   const value: UniConnectContextValue = {
+    universities,
+    selectedUniversityId: safeUniId,
+    activeUniversity,
+    selectUniversity,
+    addUniversity,
     db: cacheDb,
     currentUser,
     isOffline,
@@ -905,18 +1212,22 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
     lastSyncedAt,
     pendingSync,
     readAnnouncementIds,
+    unreadMessagesCount,
     toasts,
     dismissToast,
     login,
     logout,
     toggleOffline,
     syncNow,
-    resetPrototypeData,
+    resetTestData,
     isModuleEnabled,
     toggleModule,
     submitAssignment,
     markAnnouncementRead,
     markAllAnnouncementsRead,
+    startMessageThread,
+    replyToMessageThread,
+    markThreadRead,
     saveAttendanceSession,
     saveCourseMarks,
     addCourseMaterial,

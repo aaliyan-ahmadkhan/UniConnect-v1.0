@@ -24,7 +24,7 @@ export function AdminAuditLog() {
 
   const handleExport = () => {
     downloadCsv(
-      'beaconfield_audit_log.csv',
+      `${db.university.shortName.toLowerCase()}_audit_log.csv`,
       ['Timestamp', 'Actor', 'Role', 'Action', 'Target', 'Details'],
       filtered.map((e) => [e.timestamp, e.actorName, e.actorRole, e.action, e.target, e.details])
     );

@@ -4,7 +4,7 @@ import { AppView, UserRole } from '../../types/uniconnect';
 import { formatDateTime } from '../../utils/academic';
 
 export function AdminDashboard({ onNavigate }: { onNavigate: (view: AppView) => void }) {
-  const { db, currentUser, isOffline, pendingSync } = useUniConnect();
+  const { db, currentUser, isOffline, pendingSync, universities } = useUniConnect();
 
   if (!currentUser) return null;
 
@@ -25,13 +25,22 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (view: AppView) => 
             Administration Console
           </h2>
         </div>
-        <button
-          type="button"
-          onClick={() => onNavigate('announcements')}
-          className="px-4 py-2 rounded-lg bg-[#1E3A5F] hover:bg-[#162C49] text-white text-xs font-medium cursor-pointer whitespace-nowrap self-start sm:self-auto"
-        >
-          Send Notice
-        </button>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => onNavigate('universities')}
+            className="px-4 py-2 rounded-lg border border-[#E4E7EC] bg-[#FFFFFF] hover:bg-[#F7F8FA] text-[#111827] text-xs font-medium cursor-pointer whitespace-nowrap"
+          >
+            Universities ({universities.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('announcements')}
+            className="px-4 py-2 rounded-lg bg-[#1E3A5F] hover:bg-[#162C49] text-white text-xs font-medium cursor-pointer whitespace-nowrap"
+          >
+            Send Notice
+          </button>
+        </div>
       </div>
 
       {/* Metrics */}

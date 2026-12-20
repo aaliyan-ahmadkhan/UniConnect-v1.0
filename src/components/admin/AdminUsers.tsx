@@ -34,7 +34,7 @@ export function AdminUsers() {
     const result = addUser({
       name,
       identifier,
-      email: email || `${identifier.toLowerCase()}@beaconfield.edu`,
+      email: email || `${identifier.toLowerCase()}@${db.university.domain}`,
       password: 'demo',
       role,
       department,

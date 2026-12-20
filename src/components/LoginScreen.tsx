@@ -1,38 +1,61 @@
-import { FormEvent, useState } from 'react';
-import { ArrowRight, BookOpen, ShieldCheck, WifiOff } from 'lucide-react';
+import { FormEvent, useEffect, useState } from 'react';
+import { ArrowRight, BookOpen, Building2, Plus, ShieldCheck, WifiOff } from 'lucide-react';
 import { useUniConnect } from '../context/UniConnectContext';
 import { UserRole } from '../types/uniconnect';
+import { AddUniversityModal } from './AddUniversityModal';
 import { BrandMark } from './BrandMark';
 
-const DEMO_ACCOUNTS = [
-  {
-    role: UserRole.STUDENT,
-    label: 'Student',
-    name: 'Amina Tariq',
-    identifier: 'CS-2026-041',
-    detail: 'View marks, attendance & submit work',
-  },
-  {
-    role: UserRole.INSTRUCTOR,
-    label: 'Instructor',
-    name: 'Dr. Kamran Siddiqui',
-    identifier: 'FAC-CS-108',
-    detail: 'Take attendance, enter marks & post notices',
-  },
-  {
-    role: UserRole.ADMIN,
-    label: 'Administrator',
-    name: 'Nadia Farooq',
-    identifier: 'ADM-001',
-    detail: 'Manage users, courses, modules & audits',
-  },
-];
-
 export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
-  const { db, login, isOffline } = useUniConnect();
-  const [identifier, setIdentifier] = useState('CS-2026-041');
+  const {
+    universities,
+    activeUniversity,
+    selectUniversity,
+    db,
+    login,
+    isOffline,
+  } = useUniConnect();
+
+  const [addUniOpen, setAddUniOpen] = useState(false);
+
+  const sampleStudent = db.users.find((u) => u.role === UserRole.STUDENT);
+  const sampleInstructor = db.users.find((u) => u.role === UserRole.INSTRUCTOR);
+  const sampleAdmin = db.users.find((u) => u.role === UserRole.ADMIN);
+
+  const quickAccounts = [
+    sampleStudent && {
+      role: UserRole.STUDENT,
+      label: 'Student',
+      name: sampleStudent.name,
+      identifier: sampleStudent.identifier,
+      detail: 'Marks, attendance, courses & contact teacher',
+    },
+    sampleInstructor && {
+      role: UserRole.INSTRUCTOR,
+      label: 'Instructor',
+      name: sampleInstructor.name,
+      identifier: sampleInstructor.identifier,
+      detail: 'Attendance, marks, materials & student messages',
+    },
+    sampleAdmin && {
+      role: UserRole.ADMIN,
+      label: 'Administrator',
+      name: sampleAdmin.name,
+      identifier: sampleAdmin.identifier,
+      detail: 'Users, courses, modules, universities & audits',
+    },
+  ].filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+  const [identifier, setIdentifier] = useState(sampleStudent?.identifier ?? '');
   const [password, setPassword] = useState('demo');
   const [error, setError] = useState<string | null>(null);
+
+  // Sync default roll number whenever switching universities
+  useEffect(() => {
+    const firstStu = db.users.find((u) => u.role === UserRole.STUDENT);
+    setIdentifier(firstStu?.identifier ?? db.users[0]?.identifier ?? '');
+    setPassword('demo');
+    setError(null);
+  }, [activeUniversity.id, db.users]);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -56,73 +79,112 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
   return (
     <div className="min-h-screen bg-[#F7F8FA] flex flex-col">
       <div className="flex-1 grid lg:grid-cols-12 items-stretch">
-        {/* Left editorial university column */}
-        <div className="lg:col-span-6 bg-[#1E3A5F] text-white px-8 py-12 lg:px-14 lg:py-16 flex flex-col justify-between">
+        {/* Left editorial multi-university column */}
+        <div
+          className="lg:col-span-6 text-white px-8 py-12 lg:px-14 lg:py-16 flex flex-col justify-between transition-colors duration-300"
+          style={{ backgroundColor: activeUniversity.accentColor }}
+        >
           <div>
             <div className="flex items-center gap-3">
-              <div className="bg-white/10 p-1.5 rounded-lg">
-                <BrandMark size={30} />
+              <div className="bg-white/15 p-1.5 rounded-lg">
+                <BrandMark size={30} color={activeUniversity.accentColor} />
               </div>
               <span className="font-display text-xl font-bold tracking-tight">UniConnect</span>
             </div>
 
             <div className="mt-14 lg:mt-20 max-w-lg">
-              <p className="text-sm text-white/75">
-                {db.university.name} · {db.university.term}
+              <p className="text-sm text-white/80">
+                {activeUniversity.name} · {activeUniversity.term}
               </p>
               <h1 className="mt-3 text-[clamp(2rem,3.4vw,2.75rem)] font-bold leading-[1.12] tracking-tight text-white">
-                One workspace for marks, classroom, and campus notices.
+                One platform built for every university.
               </h1>
               <p className="mt-5 text-base leading-relaxed text-white/80 max-w-md">
-                Sign in with your university roll number or staff ID to open your role-specific portal. Built offline-first so key academic records stay accessible even during server outages.
+                Choose your university, sign in with your roll number or staff ID, and open your role-specific workspace. Each university keeps its records strictly isolated on its own server endpoint.
               </p>
             </div>
           </div>
 
           <div className="mt-14 pt-8 border-t border-white/15 grid sm:grid-cols-3 gap-6 max-w-xl">
             <div>
-              <BookOpen className="w-4 h-4 text-white/80 mb-2.5" />
-              <p className="text-sm font-semibold text-white">Unified portal</p>
-              <p className="mt-1 text-xs leading-relaxed text-white/70">
-                Replaces separate mark portals, classroom sites, and chat groups.
+              <Building2 className="w-4 h-4 text-white/85 mb-2.5" />
+              <p className="text-sm font-semibold text-white">Multi-university</p>
+              <p className="mt-1 text-xs leading-relaxed text-white/75">
+                {universities.length} universities registered. Add new campuses without changing code.
               </p>
             </div>
             <div>
-              <WifiOff className="w-4 h-4 text-white/80 mb-2.5" />
+              <WifiOff className="w-4 h-4 text-white/85 mb-2.5" />
               <p className="text-sm font-semibold text-white">Offline-first</p>
-              <p className="mt-1 text-xs leading-relaxed text-white/70">
-                Cached marks and attendance open anytime with sync-on-reconnect.
+              <p className="mt-1 text-xs leading-relaxed text-white/75">
+                Cached marks, attendance, and messages stay readable during outages.
               </p>
             </div>
             <div>
-              <ShieldCheck className="w-4 h-4 text-white/80 mb-2.5" />
-              <p className="text-sm font-semibold text-white">Role-based access</p>
-              <p className="mt-1 text-xs leading-relaxed text-white/70">
-                Separate views for students, instructors, and administrators.
+              <ShieldCheck className="w-4 h-4 text-white/85 mb-2.5" />
+              <p className="text-sm font-semibold text-white">Isolated records</p>
+              <p className="mt-1 text-xs leading-relaxed text-white/75">
+                A user from one university can never see another university’s data.
               </p>
             </div>
           </div>
         </div>
 
         {/* Right sign-in panel */}
-        <div className="lg:col-span-6 px-6 py-12 lg:px-14 lg:py-16 flex flex-col justify-center bg-[#FFFFFF]">
+        <div className="lg:col-span-6 px-6 py-10 lg:px-14 lg:py-14 flex flex-col justify-center bg-[#FFFFFF]">
           <div className="w-full max-w-md mx-auto">
-            <div className="mb-8">
+            <div className="mb-6">
               <p className="text-xs font-medium text-[#6B7280]">
-                {db.university.department} · Single-University Prototype
+                UniConnect Testing Environment · {activeUniversity.campus}
               </p>
               <h2 className="mt-2 text-2xl font-bold tracking-tight text-[#111827]">
-                Sign in to your account
+                Select university & sign in
               </h2>
-              <p className="mt-1.5 text-sm text-[#4B5563]">
-                Enter your roll number or staff ID. All sample accounts use password{' '}
-                <span className="font-mono text-[#111827] font-medium">demo</span>.
+            </div>
+
+            {/* University selector + Add University button */}
+            <div className="mb-6">
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <label
+                  htmlFor="uni-select"
+                  className="text-sm font-medium text-[#111827]"
+                >
+                  University ({universities.length})
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setAddUniOpen(true)}
+                  className="inline-flex items-center gap-1 text-xs font-semibold hover:underline cursor-pointer whitespace-nowrap"
+                  style={{ color: activeUniversity.accentColor }}
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add University</span>
+                </button>
+              </div>
+              <select
+                id="uni-select"
+                value={activeUniversity.id}
+                onChange={(e) => selectUniversity(e.target.value)}
+                className="w-full px-3.5 py-2.5 text-sm font-medium bg-[#FFFFFF] border border-[#D0D5DD] rounded-lg text-[#111827] focus:outline-none focus:border-[#1E3A5F]"
+              >
+                {universities.map((uni) => (
+                  <option key={uni.id} value={uni.id}>
+                    {uni.name} ({uni.shortName})
+                  </option>
+                ))}
+              </select>
+              <p className="mt-1.5 text-xs text-[#6B7280] flex items-center gap-1.5 truncate">
+                <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  {activeUniversity.connectorMode} ·{' '}
+                  <span className="font-mono">{activeUniversity.domain}</span>
+                </span>
               </p>
             </div>
 
             {isOffline && (
-              <div className="mb-6 px-4 py-3 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] text-sm text-[#92400E]">
-                Server outage simulation is active. Sign-in verifies against the cached directory.
+              <div className="mb-5 px-4 py-3 rounded-lg bg-[#FFFBEB] border border-[#FDE68A] text-sm text-[#92400E]">
+                Outage testing mode is active. Sign-in checks the cached directory.
               </div>
             )}
 
@@ -139,9 +201,9 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
                   type="text"
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="e.g. CS-2026-041"
+                  placeholder="Enter ID"
                   required
-                  className="w-full px-3.5 py-2.5 text-sm font-mono bg-[#FFFFFF] border border-[#D0D5DD] rounded-lg text-[#111827] placeholder:text-[#98A2B3] focus:outline-none focus:border-[#1E3A5F] focus:ring-2 focus:ring-[#1E3A5F]/15"
+                  className="w-full px-3.5 py-2.5 text-sm font-mono bg-[#FFFFFF] border border-[#D0D5DD] rounded-lg text-[#111827] placeholder:text-[#98A2B3] focus:outline-none focus:border-[#1E3A5F]"
                 />
               </div>
 
@@ -159,7 +221,7 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter password"
                   required
-                  className="w-full px-3.5 py-2.5 text-sm bg-[#FFFFFF] border border-[#D0D5DD] rounded-lg text-[#111827] placeholder:text-[#98A2B3] focus:outline-none focus:border-[#1E3A5F] focus:ring-2 focus:ring-[#1E3A5F]/15"
+                  className="w-full px-3.5 py-2.5 text-sm bg-[#FFFFFF] border border-[#D0D5DD] rounded-lg text-[#111827] placeholder:text-[#98A2B3] focus:outline-none focus:border-[#1E3A5F]"
                 />
               </div>
 
@@ -171,20 +233,22 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
 
               <button
                 type="submit"
-                className="w-full mt-2 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#1E3A5F] hover:bg-[#162C49] text-white text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
+                className="w-full mt-2 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-white text-sm font-medium transition-opacity hover:opacity-95 cursor-pointer whitespace-nowrap"
+                style={{ backgroundColor: activeUniversity.accentColor }}
               >
-                <span>Sign In</span>
+                <span>Sign In to {activeUniversity.shortName}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </form>
 
-            {/* Direct 1-click role switcher for prototype demonstration */}
-            <div className="mt-10 pt-8 border-t border-[#E4E7EC]">
+            {/* Direct 1-click test accounts for the selected university */}
+            <div className="mt-8 pt-6 border-t border-[#E4E7EC]">
               <p className="text-xs font-medium text-[#6B7280] mb-3">
-                Quick prototype sign-in (one click)
+                Test accounts for {activeUniversity.name} (password:{' '}
+                <span className="font-mono text-[#111827]">demo</span>)
               </p>
               <div className="divide-y divide-[#E4E7EC] border border-[#E4E7EC] rounded-lg overflow-hidden">
-                {DEMO_ACCOUNTS.map((acct) => (
+                {quickAccounts.map((acct) => (
                   <button
                     key={acct.identifier}
                     type="button"
@@ -209,6 +273,11 @@ export function LoginScreen({ onSuccess }: { onSuccess: () => void }) {
           </div>
         </div>
       </div>
+
+      <AddUniversityModal
+        open={addUniOpen}
+        onClose={() => setAddUniOpen(false)}
+      />
     </div>
   );
 }

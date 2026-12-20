@@ -1,6 +1,6 @@
 {
   "name": "UniConnect",
-  "description": "Single-university offline-first prototype unifying portal, marks, attendance, courses, announcements, and administration in one app.",
+  "description": "Multi-university offline-first testing environment unifying portal, marks, attendance, courses, teacher messaging, announcements, and administration.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

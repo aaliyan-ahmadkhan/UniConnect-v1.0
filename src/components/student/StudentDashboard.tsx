@@ -9,7 +9,8 @@ import {
 } from '../../utils/academic';
 
 export function StudentDashboard({ onNavigate }: { onNavigate: (view: AppView) => void }) {
-  const { db, currentUser, isModuleEnabled, readAnnouncementIds } = useUniConnect();
+  const { db, currentUser, isModuleEnabled, readAnnouncementIds, unreadMessagesCount } =
+    useUniConnect();
 
   if (!currentUser) return null;
 
@@ -81,7 +82,18 @@ export function StudentDashboard({ onNavigate }: { onNavigate: (view: AppView) =
             Welcome back, {currentUser.name.split(' ')[0]}
           </h2>
         </div>
-        <p className="text-xs text-[#6B7280]">{db.university.term}</p>
+        <div className="flex items-center gap-3">
+          <p className="text-xs text-[#6B7280]">{db.university.term}</p>
+          {isModuleEnabled(ModuleKey.MESSAGES) && (
+            <button
+              type="button"
+              onClick={() => onNavigate('messages')}
+              className="px-3.5 py-2 rounded-lg border border-[#E4E7EC] bg-[#FFFFFF] hover:bg-[#F7F8FA] text-xs font-medium text-[#111827] cursor-pointer whitespace-nowrap"
+            >
+              Contact Teacher{unreadMessagesCount > 0 ? ` (${unreadMessagesCount})` : ''}
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Low attendance alert when applicable */}

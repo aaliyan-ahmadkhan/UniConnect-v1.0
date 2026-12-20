@@ -10,6 +10,7 @@ export enum ModuleKey {
   COURSES = 'courses',
   ASSIGNMENTS = 'assignments',
   ANNOUNCEMENTS = 'announcements',
+  MESSAGES = 'messages',
 }
 
 export enum AttendanceStatus {
@@ -32,19 +33,32 @@ export enum MaterialType {
   SYLLABUS = 'Syllabus',
 }
 
+export enum MessageTopic {
+  QUESTION = 'Course Question',
+  MARKS = 'Marks Review',
+  ATTENDANCE = 'Attendance',
+  ASSIGNMENT = 'Assignment Help',
+  GENERAL = 'General',
+}
+
 export interface UniversityProfile {
+  id: string;
   name: string;
   shortName: string;
+  domain: string;
+  serverEndpoint: string;
   department: string;
   term: string;
   campus: string;
-  connectorMode: string;
+  connectorMode: 'Connector to existing system' | 'Fully hosted on UniConnect';
+  accentColor: string;
+  createdAt: string;
 }
 
 export interface UserRecord {
   id: string;
   identifier: string; // Roll number or Staff ID
-  password: string; // Prototype sample credential only
+  password: string; // Testing credential
   name: string;
   email: string;
   role: UserRole;
@@ -140,6 +154,28 @@ export interface Announcement {
   pinned: boolean;
 }
 
+export interface ThreadMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  senderRole: UserRole;
+  body: string;
+  sentAt: string;
+}
+
+export interface TeacherMessageThread {
+  id: string;
+  studentId: string;
+  instructorId: string;
+  courseId: string;
+  subject: string;
+  topic: MessageTopic;
+  messages: ThreadMessage[];
+  updatedAt: string;
+  readByStudent: boolean;
+  readByInstructor: boolean;
+}
+
 export interface AuditLogEntry {
   id: string;
   timestamp: string;
@@ -155,7 +191,15 @@ export interface PendingSyncItem {
   id: string;
   createdAt: string;
   actorName: string;
-  kind: 'attendance' | 'marks' | 'material' | 'assignment' | 'submission' | 'announcement' | 'module';
+  kind:
+    | 'attendance'
+    | 'marks'
+    | 'material'
+    | 'assignment'
+    | 'submission'
+    | 'announcement'
+    | 'module'
+    | 'message';
   summary: string;
   payload: Record<string, unknown>;
 }
@@ -177,6 +221,7 @@ export interface UniversityDatabase {
   assignments: Assignment[];
   submissions: AssignmentSubmission[];
   announcements: Announcement[];
+  messageThreads: TeacherMessageThread[];
   auditLogs: AuditLogEntry[];
   modules: ModuleConfig[];
 }
@@ -186,8 +231,10 @@ export type AppView =
   | 'marks'
   | 'attendance'
   | 'courses'
+  | 'messages'
   | 'announcements'
   | 'users'
   | 'manage-courses'
   | 'modules'
+  | 'universities'
   | 'audit';
