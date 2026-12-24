@@ -4,10 +4,12 @@ import {
   BookOpen,
   Building2,
   CalendarCheck,
+  CalendarDays,
   ClipboardList,
   FileText,
   GraduationCap,
   LayoutDashboard,
+  LifeBuoy,
   LogOut,
   Menu,
   MessageSquare,
@@ -40,15 +42,16 @@ interface AppShellProps {
 
 const ROLE_LABELS: Record<UserRole, string> = {
   [UserRole.STUDENT]: 'Student',
-  [UserRole.INSTRUCTOR]: 'Instructor',
+  [UserRole.INSTRUCTOR]: 'Teacher',
   [UserRole.ADMIN]: 'Administrator',
 };
 
 export function AppShell({ activeView, onNavigate, children }: AppShellProps) {
   const {
     db,
-    activeUniversity,
-    universities,
+    universityName,
+    campuses,
+    activeCampus,
     currentUser,
     isOffline,
     isSyncing,
@@ -56,6 +59,7 @@ export function AppShell({ activeView, onNavigate, children }: AppShellProps) {
     pendingSync,
     readAnnouncementIds,
     unreadMessagesCount,
+    openTicketsCount,
     toggleOffline,
     syncNow,
     logout,
@@ -76,6 +80,7 @@ export function AppShell({ activeView, onNavigate, children }: AppShellProps) {
         { id: 'marks', label: 'Marks & Results', icon: GraduationCap, moduleKey: ModuleKey.MARKS },
         { id: 'attendance', label: 'Attendance', icon: CalendarCheck, moduleKey: ModuleKey.ATTENDANCE },
         { id: 'courses', label: 'Courses & Work', icon: BookOpen, moduleKey: ModuleKey.COURSES },
+        { id: 'schedule', label: 'Class Schedule', icon: CalendarDays, moduleKey: ModuleKey.SCHEDULE },
         {
           id: 'messages',
           label: 'Contact Teacher',
@@ -90,6 +95,7 @@ export function AppShell({ activeView, onNavigate, children }: AppShellProps) {
           moduleKey: ModuleKey.ANNOUNCEMENTS,
           badge: unreadCount > 0 ? unreadCount : undefined,
         },
+        { id: 'helpdesk', label: 'Help Desk', icon: LifeBuoy, moduleKey: ModuleKey.HELPDESK },
       ];
       return items.filter((item) => !item.moduleKey || isModuleEnabled(item.moduleKey));
     }
@@ -100,6 +106,7 @@ export function AppShell({ activeView, onNavigate, children }: AppShellProps) {
         { id: 'attendance', label: 'Take Attendance', icon: CalendarCheck, moduleKey: ModuleKey.ATTENDANCE },
         { id: 'marks', label: 'Enter Marks', icon: GraduationCap, moduleKey: ModuleKey.MARKS },
         { id: 'courses', label: 'Materials & Work', icon: BookOpen, moduleKey: ModuleKey.COURSES },
+        { id: 'schedule', label: 'Class Schedule', icon: CalendarDays, moduleKey: ModuleKey.SCHEDULE },
         {
           id: 'messages',
           label: 'Student Messages',
@@ -108,6 +115,7 @@ export function AppShell({ activeView, onNavigate, children }: AppShellProps) {
           badge: unreadMessagesCount > 0 ? unreadMessagesCount : undefined,
         },
         { id: 'announcements', label: 'Announcements', icon: Bell, moduleKey: ModuleKey.ANNOUNCEMENTS },
+        { id: 'helpdesk', label: 'Help Desk', icon: LifeBuoy, moduleKey: ModuleKey.HELPDESK },
       ];
       return items.filter((item) => !item.moduleKey || isModuleEnabled(item.moduleKey));
     }
@@ -115,15 +123,22 @@ export function AppShell({ activeView, onNavigate, children }: AppShellProps) {
     return [
       { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
       {
-        id: 'universities',
-        label: 'Universities',
+        id: 'campuses',
+        label: 'Campuses',
         icon: Building2,
-        badge: universities.length,
+        badge: campuses.length,
       },
       { id: 'users', label: 'Users & Roles', icon: Users },
       { id: 'manage-courses', label: 'Courses & Sections', icon: BookOpen },
-      { id: 'modules', label: 'University Modules', icon: SlidersHorizontal },
+      { id: 'schedule', label: 'Class Schedule', icon: CalendarDays },
+      { id: 'modules', label: 'Campus Modules', icon: SlidersHorizontal },
       { id: 'announcements', label: 'Announcements', icon: Bell },
+      {
+        id: 'helpdesk',
+        label: 'Help Desk',
+        icon: LifeBuoy,
+        badge: openTicketsCount > 0 ? openTicketsCount : undefined,
+      },
       { id: 'audit', label: 'Audit Logs', icon: ClipboardList },
     ];
   };
@@ -145,13 +160,13 @@ export function AppShell({ activeView, onNavigate, children }: AppShellProps) {
           onClick={() => handleSelectNav('dashboard')}
           className="flex items-center gap-3 text-left cursor-pointer min-w-0"
         >
-          <BrandMark size={30} color={activeUniversity.accentColor} />
+          <BrandMark size={30} color={activeCampus.accentColor} />
           <div className="min-w-0">
             <div className="font-display text-sm font-bold text-[#111827] leading-tight truncate">
-              {activeUniversity.name}
+              {universityName}
             </div>
             <div className="text-xs text-[#6B7280] leading-tight truncate">
-              UniConnect · {activeUniversity.shortName}
+              {activeCampus.name} · UniConnect
             </div>
           </div>
         </button>
@@ -184,7 +199,7 @@ export function AppShell({ activeView, onNavigate, children }: AppShellProps) {
                       ? 'bg-[#EFF4F9] text-[#111827]'
                       : 'text-[#4B5563] hover:bg-[#F7F8FA] hover:text-[#111827]'
                   }`}
-                  style={active ? { color: activeUniversity.accentColor } : undefined}
+                  style={active ? { color: activeCampus.accentColor } : undefined}
                 >
                   <span className="flex items-center gap-2.5 min-w-0">
                     <Icon className="w-4 h-4 shrink-0" />
@@ -193,7 +208,7 @@ export function AppShell({ activeView, onNavigate, children }: AppShellProps) {
                   {item.badge !== undefined && (
                     <span
                       className="font-mono tabular-nums text-xs font-semibold"
-                      style={{ color: activeUniversity.accentColor }}
+                      style={{ color: activeCampus.accentColor }}
                     >
                       {item.badge}
                     </span>
@@ -254,7 +269,7 @@ export function AppShell({ activeView, onNavigate, children }: AppShellProps) {
           <button
             type="button"
             onClick={logout}
-            title="Sign out and switch university or role"
+            title="Sign out and switch campus or role"
             className="p-2 rounded-lg text-[#4B5563] hover:bg-[#FEF2F2] hover:text-[#B91C1C] transition-colors cursor-pointer shrink-0"
             aria-label="Sign out"
           >
@@ -308,7 +323,7 @@ export function AppShell({ activeView, onNavigate, children }: AppShellProps) {
             </button>
             <div className="flex items-center gap-2 text-sm min-w-0">
               <span className="hidden sm:inline text-[#6B7280] whitespace-nowrap shrink-0">
-                {ROLE_LABELS[currentUser.role]}
+                {activeCampus.name} · {ROLE_LABELS[currentUser.role]}
               </span>
               <span className="hidden sm:inline text-[#D0D5DD]" aria-hidden="true">/</span>
               <h1 className="font-display text-base font-bold text-[#111827] truncate">
@@ -332,7 +347,7 @@ export function AppShell({ activeView, onNavigate, children }: AppShellProps) {
               type="button"
               onClick={logout}
               className="hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-white text-xs font-medium transition-opacity hover:opacity-95 cursor-pointer whitespace-nowrap"
-              style={{ backgroundColor: activeUniversity.accentColor }}
+              style={{ backgroundColor: activeCampus.accentColor }}
             >
               <span>Switch / Sign Out</span>
             </button>
@@ -345,7 +360,7 @@ export function AppShell({ activeView, onNavigate, children }: AppShellProps) {
             <div className="flex items-center gap-2">
               <WifiOff className="w-3.5 h-3.5 shrink-0" />
               <span>
-                <strong>{activeUniversity.name} server unreachable.</strong> Showing saved offline records · Last updated{' '}
+                <strong>{activeCampus.name} server unreachable.</strong> Showing saved offline records · Last updated{' '}
                 <span className="font-mono tabular-nums">{formatDateTime(lastSyncedAt)}</span>.
                 {pendingSync.length > 0 &&
                   ` ${pendingSync.length} local change${pendingSync.length === 1 ? '' : 's'} queued.`}
@@ -370,7 +385,7 @@ export function AppShell({ activeView, onNavigate, children }: AppShellProps) {
         <footer className="border-t border-[#E4E7EC] px-4 sm:px-6 lg:px-8 py-4 text-xs text-[#6B7280] flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5">
             <FileText className="w-3.5 h-3.5" />
-            UniConnect Testing Environment · {activeUniversity.name} · {universities.length} universities registered
+            UniConnect Demo Portal · {universityName} · {activeCampus.name}
           </span>
           <span>Offline-first local cache active</span>
         </footer>

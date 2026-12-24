@@ -4,7 +4,8 @@ import { AppView, UserRole } from '../../types/uniconnect';
 import { formatDateTime } from '../../utils/academic';
 
 export function AdminDashboard({ onNavigate }: { onNavigate: (view: AppView) => void }) {
-  const { db, currentUser, isOffline, pendingSync, universities } = useUniConnect();
+  const { db, universityName, campuses, activeCampus, currentUser, isOffline, pendingSync } =
+    useUniConnect();
 
   if (!currentUser) return null;
 
@@ -18,7 +19,7 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (view: AppView) => 
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p className="text-xs text-[#6B7280]">
-            {currentUser.title} · {db.university.name} ·{' '}
+            {currentUser.title} · {universityName} · {activeCampus.name} ·{' '}
             <span className="font-mono">{currentUser.identifier}</span>
           </p>
           <h2 className="mt-1 text-2xl sm:text-3xl font-bold tracking-tight text-[#111827]">
@@ -28,15 +29,16 @@ export function AdminDashboard({ onNavigate }: { onNavigate: (view: AppView) => 
         <div className="flex items-center gap-2 self-start sm:self-auto">
           <button
             type="button"
-            onClick={() => onNavigate('universities')}
+            onClick={() => onNavigate('campuses')}
             className="px-4 py-2 rounded-lg border border-[#E4E7EC] bg-[#FFFFFF] hover:bg-[#F7F8FA] text-[#111827] text-xs font-medium cursor-pointer whitespace-nowrap"
           >
-            Universities ({universities.length})
+            Campuses ({campuses.length})
           </button>
           <button
             type="button"
             onClick={() => onNavigate('announcements')}
-            className="px-4 py-2 rounded-lg bg-[#1E3A5F] hover:bg-[#162C49] text-white text-xs font-medium cursor-pointer whitespace-nowrap"
+            className="px-4 py-2 rounded-lg text-white text-xs font-medium cursor-pointer whitespace-nowrap"
+            style={{ backgroundColor: activeCampus.accentColor }}
           >
             Send Notice
           </button>

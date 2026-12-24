@@ -58,7 +58,7 @@ export function StudentMarks() {
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-[#111827]">Marks & Results</h2>
           <p className="mt-1 text-sm text-[#4B5563]">
-            Read-only official record for {db.university.term}. Last saved locally{' '}
+            Read-only official record for {db.campus.term}. Last saved locally{' '}
             <span className="font-mono text-xs tabular-nums">{formatDateTime(lastSyncedAt)}</span>.
           </p>
         </div>

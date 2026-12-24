@@ -83,7 +83,7 @@ export function StudentDashboard({ onNavigate }: { onNavigate: (view: AppView) =
           </h2>
         </div>
         <div className="flex items-center gap-3">
-          <p className="text-xs text-[#6B7280]">{db.university.term}</p>
+          <p className="text-xs text-[#6B7280]">{db.campus.term}</p>
           {isModuleEnabled(ModuleKey.MESSAGES) && (
             <button
               type="button"

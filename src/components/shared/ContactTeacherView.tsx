@@ -8,7 +8,7 @@ export function ContactTeacherView() {
   const {
     db,
     currentUser,
-    activeUniversity,
+    activeCampus,
     startMessageThread,
     replyToMessageThread,
     markThreadRead,
@@ -114,7 +114,7 @@ export function ContactTeacherView() {
             type="button"
             onClick={() => openComposerForCourse(enrolledCourses[0].id)}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-xs font-medium cursor-pointer whitespace-nowrap self-start sm:self-auto"
-            style={{ backgroundColor: activeUniversity.accentColor }}
+            style={{ backgroundColor: activeCampus.accentColor }}
           >
             <Plus className="w-4 h-4" />
             <span>New Message</span>
@@ -172,7 +172,7 @@ export function ContactTeacherView() {
                   type="button"
                   onClick={() => setComposerOpen(true)}
                   className="mt-1 text-xs font-medium underline cursor-pointer"
-                  style={{ color: activeUniversity.accentColor }}
+                  style={{ color: activeCampus.accentColor }}
                 >
                   Start your first conversation
                 </button>
@@ -265,7 +265,7 @@ export function ContactTeacherView() {
                             ? 'text-white border-transparent'
                             : 'bg-[#FFFFFF] text-[#111827] border-[#E4E7EC]'
                         }`}
-                        style={mine ? { backgroundColor: activeUniversity.accentColor } : undefined}
+                        style={mine ? { backgroundColor: activeCampus.accentColor } : undefined}
                       >
                         {msg.body}
                       </div>
@@ -289,7 +289,7 @@ export function ContactTeacherView() {
                 <button
                   type="submit"
                   className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-white text-xs font-medium cursor-pointer whitespace-nowrap shrink-0"
-                  style={{ backgroundColor: activeUniversity.accentColor }}
+                  style={{ backgroundColor: activeCampus.accentColor }}
                 >
                   <Send className="w-3.5 h-3.5" />
                   <span>Reply</span>
@@ -392,7 +392,7 @@ export function ContactTeacherView() {
                 <button
                   type="submit"
                   className="px-4 py-2 rounded-lg text-white text-sm font-medium cursor-pointer"
-                  style={{ backgroundColor: activeUniversity.accentColor }}
+                  style={{ backgroundColor: activeCampus.accentColor }}
                 >
                   Send Message
                 </button>

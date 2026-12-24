@@ -3,10 +3,10 @@ import { AppShell } from './components/AppShell';
 import { LoginScreen } from './components/LoginScreen';
 import { ToastStack } from './components/ToastStack';
 import { AdminAuditLog } from './components/admin/AdminAuditLog';
+import { AdminCampuses } from './components/admin/AdminCampuses';
 import { AdminCourses } from './components/admin/AdminCourses';
 import { AdminDashboard } from './components/admin/AdminDashboard';
 import { AdminModules } from './components/admin/AdminModules';
-import { AdminUniversities } from './components/admin/AdminUniversities';
 import { AdminUsers } from './components/admin/AdminUsers';
 import { InstructorAttendance } from './components/instructor/InstructorAttendance';
 import { InstructorCourses } from './components/instructor/InstructorCourses';
@@ -14,6 +14,8 @@ import { InstructorDashboard } from './components/instructor/InstructorDashboard
 import { InstructorMarks } from './components/instructor/InstructorMarks';
 import { AnnouncementsView } from './components/shared/AnnouncementsView';
 import { ContactTeacherView } from './components/shared/ContactTeacherView';
+import { HelpDeskView } from './components/shared/HelpDeskView';
+import { ScheduleView } from './components/shared/ScheduleView';
 import { StudentAttendance } from './components/student/StudentAttendance';
 import { StudentCourses } from './components/student/StudentCourses';
 import { StudentDashboard } from './components/student/StudentDashboard';
@@ -25,7 +27,7 @@ function WorkspaceRouter() {
   const { currentUser, isModuleEnabled } = useUniConnect();
   const [activeView, setActiveView] = useState<AppView>('dashboard');
 
-  // Reset to dashboard when switching users or universities
+  // Reset to dashboard when switching users or campuses
   useEffect(() => {
     setActiveView('dashboard');
   }, [currentUser?.id]);
@@ -41,6 +43,12 @@ function WorkspaceRouter() {
       setActiveView('dashboard');
     }
     if (activeView === 'announcements' && !isModuleEnabled(ModuleKey.ANNOUNCEMENTS)) {
+      setActiveView('dashboard');
+    }
+    if (activeView === 'schedule' && !isModuleEnabled(ModuleKey.SCHEDULE)) {
+      setActiveView('dashboard');
+    }
+    if (activeView === 'helpdesk' && !isModuleEnabled(ModuleKey.HELPDESK)) {
       setActiveView('dashboard');
     }
   }, [activeView, currentUser, isModuleEnabled]);
@@ -63,8 +71,12 @@ function WorkspaceRouter() {
           return <StudentAttendance />;
         case 'courses':
           return <StudentCourses />;
+        case 'schedule':
+          return <ScheduleView />;
         case 'messages':
           return <ContactTeacherView />;
+        case 'helpdesk':
+          return <HelpDeskView />;
         case 'announcements':
           return <AnnouncementsView />;
         default:
@@ -80,8 +92,12 @@ function WorkspaceRouter() {
           return <InstructorAttendance />;
         case 'courses':
           return <InstructorCourses />;
+        case 'schedule':
+          return <ScheduleView />;
         case 'messages':
           return <ContactTeacherView />;
+        case 'helpdesk':
+          return <HelpDeskView />;
         case 'announcements':
           return <AnnouncementsView />;
         default:
@@ -90,16 +106,20 @@ function WorkspaceRouter() {
     }
 
     switch (activeView) {
-      case 'universities':
-        return <AdminUniversities />;
+      case 'campuses':
+        return <AdminCampuses />;
       case 'users':
         return <AdminUsers />;
       case 'manage-courses':
         return <AdminCourses />;
+      case 'schedule':
+        return <ScheduleView />;
       case 'modules':
         return <AdminModules />;
       case 'announcements':
         return <AnnouncementsView />;
+      case 'helpdesk':
+        return <HelpDeskView />;
       case 'audit':
         return <AdminAuditLog />;
       default:

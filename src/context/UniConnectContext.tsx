@@ -1,10 +1,9 @@
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
-  BEACONFIELD_PROFILE,
-  createInitialDirectory,
-  createNewUniversityDatabase,
-  createSeedDatabaseByUniversityId,
-  NewUniversityInput,
+  createSeedDatabaseByCampusId,
+  MAIN_CAMPUS_PROFILE,
+  UNIVERSITY_CAMPUSES,
+  UNIVERSITY_NAME,
 } from '../data/seedData';
 import {
   Announcement,
@@ -14,27 +13,32 @@ import {
   AttendanceSession,
   AttendanceStatus,
   AuditLogEntry,
+  CampusDatabase,
+  CampusProfile,
+  CampusRoom,
   Course,
   CourseMark,
   CourseMaterial,
+  HelpDeskTicket,
   MaterialType,
   MessageTopic,
   ModuleKey,
   PendingSyncItem,
+  RoomBooking,
   TeacherMessageThread,
   ThreadMessage,
-  UniversityDatabase,
-  UniversityProfile,
+  TicketCategory,
+  TicketStatus,
   UserRecord,
   UserRole,
 } from '../types/uniconnect';
+import { createDefaultModules } from '../data/seedData';
 
-const DIRECTORY_KEY = 'uniconnect_directory_v2';
-const ACTIVE_UNI_KEY = 'uniconnect_active_uni_v2';
-const SESSION_USER_KEY = 'uniconnect_session_user_v2';
+const ACTIVE_CAMPUS_KEY = 'uniconnect_gvu_campus_v4';
+const SESSION_USER_KEY = 'uniconnect_gvu_session_v4';
 
-function uniKey(prefix: string, uniId: string): string {
-  return `uniconnect_${prefix}_v2_${uniId}`;
+function campusKey(prefix: string, campusId: string): string {
+  return `uniconnect_gvu_${prefix}_v4_${campusId}`;
 }
 
 export interface ToastNotice {
@@ -44,15 +48,15 @@ export interface ToastNotice {
 }
 
 interface UniConnectContextValue {
-  // Multi-university directory
-  universities: UniversityProfile[];
-  selectedUniversityId: string;
-  activeUniversity: UniversityProfile;
-  selectUniversity: (uniId: string) => void;
-  addUniversity: (input: NewUniversityInput) => { ok: boolean; error?: string; university?: UniversityProfile };
+  // Single university, multiple campuses (Main & City)
+  universityName: string;
+  campuses: CampusProfile[];
+  activeCampus: CampusProfile;
+  selectCampus: (campusId: string) => void;
+  switchAdminCampus: (campusId: string) => void;
 
   // Data shown in UI (reads from device cache first — offline-first)
-  db: UniversityDatabase;
+  db: CampusDatabase;
   currentUser: UserRecord | null;
   isOffline: boolean;
   isSyncing: boolean;
@@ -60,6 +64,7 @@ interface UniConnectContextValue {
   pendingSync: PendingSyncItem[];
   readAnnouncementIds: string[];
   unreadMessagesCount: number;
+  openTicketsCount: number;
   toasts: ToastNotice[];
   dismissToast: (id: string) => void;
 
@@ -137,8 +142,34 @@ interface UniConnectContextValue {
     pinned?: boolean;
   }) => void;
 
+  // Class scheduling & room booking
+  bookRoom: (input: {
+    roomId: string;
+    courseId?: string;
+    title: string;
+    kind: RoomBooking['kind'];
+    date: string;
+    startTime: string;
+    endTime: string;
+  }) => { ok: boolean; error?: string };
+  cancelRoomBooking: (bookingId: string) => void;
+  addCampusRoom: (input: Omit<CampusRoom, 'id'>) => { ok: boolean; error?: string };
+
+  // Help Desk (queries & complaints)
+  submitHelpDeskTicket: (input: {
+    category: TicketCategory;
+    priority: 'Normal' | 'High';
+    subject: string;
+    description: string;
+  }) => void;
+  respondToHelpDeskTicket: (
+    ticketId: string,
+    status: TicketStatus,
+    response: string
+  ) => void;
+
   // Admin actions
-  addUser: (user: Omit<UserRecord, 'id' | 'active'>) => { ok: boolean; error?: string };
+  addUser: (user: Omit<UserRecord, 'id' | 'active' | 'campusId'>) => { ok: boolean; error?: string };
   toggleUserActive: (userId: string) => void;
   createCourse: (input: {
     code: string;
@@ -168,7 +199,7 @@ function writeJson(key: string, value: unknown): void {
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    // Ignore quota errors in local testing storage
+    // Ignore quota errors in testing storage
   }
 }
 
@@ -176,79 +207,72 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
-function loadServerDb(uniId: string): UniversityDatabase {
-  const saved = readJson<UniversityDatabase | null>(uniKey('server', uniId), null);
-  if (saved && saved.users && saved.courses) {
-    // Ensure messageThreads exists if migrating older records
-    return {
-      ...saved,
-      messageThreads: saved.messageThreads ?? [],
-    };
+function normalizeCampusDb(saved: CampusDatabase, campusId: string): CampusDatabase {
+  const seeded = createSeedDatabaseByCampusId(campusId);
+  const existingModules = saved.modules ?? [];
+  const defaultMods = createDefaultModules();
+  const mergedModules = defaultMods.map((def) => {
+    const match = existingModules.find((m) => m.key === def.key);
+    return match ? { ...def, enabled: match.enabled } : def;
+  });
+  return {
+    ...saved,
+    messageThreads: saved.messageThreads ?? [],
+    rooms: saved.rooms && saved.rooms.length > 0 ? saved.rooms : seeded.rooms,
+    roomBookings: saved.roomBookings ?? seeded.roomBookings,
+    helpDeskTickets: saved.helpDeskTickets ?? seeded.helpDeskTickets,
+    modules: mergedModules,
+  };
+}
+
+function loadServerDb(campusId: string): CampusDatabase {
+  const saved = readJson<CampusDatabase | null>(campusKey('server', campusId), null);
+  if (saved && saved.users && saved.courses && saved.campus) {
+    return normalizeCampusDb(saved, campusId);
   }
-  const seeded = createSeedDatabaseByUniversityId(uniId);
-  writeJson(uniKey('server', uniId), seeded);
+  const seeded = createSeedDatabaseByCampusId(campusId);
+  writeJson(campusKey('server', campusId), seeded);
   return seeded;
 }
 
-function loadCacheDb(uniId: string): UniversityDatabase {
-  const saved = readJson<UniversityDatabase | null>(uniKey('cache', uniId), null);
-  if (saved && saved.users && saved.courses) {
-    return {
-      ...saved,
-      messageThreads: saved.messageThreads ?? [],
-    };
+function loadCacheDb(campusId: string): CampusDatabase {
+  const saved = readJson<CampusDatabase | null>(campusKey('cache', campusId), null);
+  if (saved && saved.users && saved.courses && saved.campus) {
+    return normalizeCampusDb(saved, campusId);
   }
-  const initial = loadServerDb(uniId);
-  writeJson(uniKey('cache', uniId), initial);
+  const initial = loadServerDb(campusId);
+  writeJson(campusKey('cache', campusId), initial);
   return initial;
 }
 
 export function UniConnectProvider({ children }: { children: ReactNode }) {
-  const [universities, setUniversities] = useState<UniversityProfile[]>(() => {
-    const existing = readJson<UniversityProfile[] | null>(DIRECTORY_KEY, null);
-    if (existing && existing.length > 0) return existing;
-    const initial = createInitialDirectory();
-    writeJson(DIRECTORY_KEY, initial);
-    // Pre-seed both default university isolated stores
-    writeJson(uniKey('server', initial[0].id), createSeedDatabaseByUniversityId(initial[0].id));
-    writeJson(uniKey('server', initial[1].id), createSeedDatabaseByUniversityId(initial[1].id));
-    return initial;
+  const [selectedCampusId, setSelectedCampusId] = useState<string>(() => {
+    const saved = localStorage.getItem(ACTIVE_CAMPUS_KEY);
+    return UNIVERSITY_CAMPUSES.some((c) => c.id === saved) ? (saved as string) : MAIN_CAMPUS_PROFILE.id;
   });
 
-  const [selectedUniversityId, setSelectedUniversityId] = useState<string>(() => {
-    const saved = localStorage.getItem(ACTIVE_UNI_KEY);
-    return saved || BEACONFIELD_PROFILE.id;
-  });
-
-  // Resolve valid university ID if storage changed
-  const safeUniId = useMemo(() => {
-    return universities.some((u) => u.id === selectedUniversityId)
-      ? selectedUniversityId
-      : universities[0].id;
-  }, [selectedUniversityId, universities]);
-
-  const activeUniversity = useMemo(
-    () => universities.find((u) => u.id === safeUniId) ?? universities[0],
-    [safeUniId, universities]
+  const activeCampus = useMemo(
+    () => UNIVERSITY_CAMPUSES.find((c) => c.id === selectedCampusId) ?? MAIN_CAMPUS_PROFILE,
+    [selectedCampusId]
   );
 
-  const [serverDb, setServerDb] = useState<UniversityDatabase>(() => loadServerDb(safeUniId));
-  const [cacheDb, setCacheDb] = useState<UniversityDatabase>(() => loadCacheDb(safeUniId));
+  const [serverDb, setServerDb] = useState<CampusDatabase>(() => loadServerDb(activeCampus.id));
+  const [cacheDb, setCacheDb] = useState<CampusDatabase>(() => loadCacheDb(activeCampus.id));
 
   const [lastSyncedAt, setLastSyncedAt] = useState<string>(() => {
-    const saved = localStorage.getItem(uniKey('sync', safeUniId));
+    const saved = localStorage.getItem(campusKey('sync', activeCampus.id));
     if (saved) return saved;
     const now = new Date().toISOString();
-    localStorage.setItem(uniKey('sync', safeUniId), now);
+    localStorage.setItem(campusKey('sync', activeCampus.id), now);
     return now;
   });
 
   const [pendingSync, setPendingSync] = useState<PendingSyncItem[]>(() =>
-    readJson<PendingSyncItem[]>(uniKey('queue', safeUniId), [])
+    readJson<PendingSyncItem[]>(campusKey('queue', activeCampus.id), [])
   );
 
   const [readAnnouncementIds, setReadAnnouncementIds] = useState<string[]>(() =>
-    readJson<string[]>(uniKey('read', safeUniId), ['ann-3', 'ann-4'])
+    readJson<string[]>(campusKey('read', activeCampus.id), [])
   );
 
   const [sessionUserId, setSessionUserId] = useState<string | null>(() =>
@@ -264,108 +288,76 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
     setToasts((prev) => [...prev.slice(-2), { id, title, tone }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3600);
+    }, 3500);
   }, []);
 
   const dismissToast = useCallback((id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  // Persist directory & active university
   useEffect(() => {
-    writeJson(DIRECTORY_KEY, universities);
-  }, [universities]);
+    localStorage.setItem(ACTIVE_CAMPUS_KEY, activeCampus.id);
+  }, [activeCampus.id]);
 
   useEffect(() => {
-    localStorage.setItem(ACTIVE_UNI_KEY, safeUniId);
-  }, [safeUniId]);
-
-  // Persist active university's isolated serverDb, cacheDb, queue, and read notices
-  useEffect(() => {
-    if (serverDb.university.id === safeUniId) {
-      writeJson(uniKey('server', safeUniId), serverDb);
+    if (serverDb.campus.id === activeCampus.id) {
+      writeJson(campusKey('server', activeCampus.id), serverDb);
     }
-  }, [safeUniId, serverDb]);
+  }, [activeCampus.id, serverDb]);
 
   useEffect(() => {
-    if (cacheDb.university.id === safeUniId) {
-      writeJson(uniKey('cache', safeUniId), cacheDb);
+    if (cacheDb.campus.id === activeCampus.id) {
+      writeJson(campusKey('cache', activeCampus.id), cacheDb);
     }
-  }, [safeUniId, cacheDb]);
+  }, [activeCampus.id, cacheDb]);
 
   useEffect(() => {
-    writeJson(uniKey('queue', safeUniId), pendingSync);
-  }, [pendingSync, safeUniId]);
+    writeJson(campusKey('queue', activeCampus.id), pendingSync);
+  }, [activeCampus.id, pendingSync]);
 
   useEffect(() => {
-    writeJson(uniKey('read', safeUniId), readAnnouncementIds);
-  }, [readAnnouncementIds, safeUniId]);
+    writeJson(campusKey('read', activeCampus.id), readAnnouncementIds);
+  }, [activeCampus.id, readAnnouncementIds]);
 
-  // Load isolated database whenever switching active university
-  const loadTenantIntoState = useCallback((uniId: string) => {
-    const nextServer = loadServerDb(uniId);
-    const nextCache = loadCacheDb(uniId);
-    setSelectedUniversityId(uniId);
-    setServerDb(nextServer);
-    setCacheDb(nextCache);
-    setPendingSync(readJson<PendingSyncItem[]>(uniKey('queue', uniId), []));
-    setReadAnnouncementIds(readJson<string[]>(uniKey('read', uniId), []));
-    const savedSync = localStorage.getItem(uniKey('sync', uniId)) ?? new Date().toISOString();
-    setLastSyncedAt(savedSync);
-  }, []);
-
-  const selectUniversity = useCallback(
-    (uniId: string) => {
-      if (uniId === safeUniId) return;
-      if (!universities.some((u) => u.id === uniId)) return;
-      // Switching universities clears any active user session to enforce isolation
+  const selectCampus = useCallback(
+    (campusId: string) => {
+      if (campusId === activeCampus.id) return;
+      if (!UNIVERSITY_CAMPUSES.some((c) => c.id === campusId)) return;
       setSessionUserId(null);
       localStorage.removeItem(SESSION_USER_KEY);
-      loadTenantIntoState(uniId);
+      setSelectedCampusId(campusId);
+      setServerDb(loadServerDb(campusId));
+      setCacheDb(loadCacheDb(campusId));
+      setPendingSync(readJson<PendingSyncItem[]>(campusKey('queue', campusId), []));
+      setReadAnnouncementIds(readJson<string[]>(campusKey('read', campusId), []));
+      const savedSync = localStorage.getItem(campusKey('sync', campusId)) ?? new Date().toISOString();
+      setLastSyncedAt(savedSync);
     },
-    [loadTenantIntoState, safeUniId, universities]
+    [activeCampus.id]
   );
 
-  const addUniversity = useCallback(
-    (
-      input: NewUniversityInput
-    ): { ok: boolean; error?: string; university?: UniversityProfile } => {
-      const trimmedName = input.name.trim();
-      if (!trimmedName) {
-        return { ok: false, error: 'Please enter the university name.' };
+  const switchAdminCampus = useCallback(
+    (campusId: string) => {
+      if (campusId === activeCampus.id) return;
+      if (!UNIVERSITY_CAMPUSES.some((c) => c.id === campusId)) return;
+      const nextServer = loadServerDb(campusId);
+      const nextCache = loadCacheDb(campusId);
+      const targetAdmin = nextCache.users.find((u) => u.role === UserRole.ADMIN) ?? null;
+      setSelectedCampusId(campusId);
+      setServerDb(nextServer);
+      setCacheDb(nextCache);
+      setPendingSync(readJson<PendingSyncItem[]>(campusKey('queue', campusId), []));
+      setReadAnnouncementIds(readJson<string[]>(campusKey('read', campusId), []));
+      const savedSync = localStorage.getItem(campusKey('sync', campusId)) ?? new Date().toISOString();
+      setLastSyncedAt(savedSync);
+      if (targetAdmin) {
+        setSessionUserId(targetAdmin.id);
+        localStorage.setItem(SESSION_USER_KEY, targetAdmin.id);
       }
-      if (
-        universities.some((u) => u.name.toLowerCase() === trimmedName.toLowerCase())
-      ) {
-        return { ok: false, error: 'A university with that name is already registered.' };
-      }
-
-      const newDb = createNewUniversityDatabase(input);
-      const profile = newDb.university;
-
-      // Save isolated server & cache records for the new university
-      writeJson(uniKey('server', profile.id), newDb);
-      writeJson(uniKey('cache', profile.id), newDb);
-      writeJson(uniKey('queue', profile.id), []);
-      writeJson(uniKey('read', profile.id), []);
-      localStorage.setItem(uniKey('sync', profile.id), new Date().toISOString());
-
-      setUniversities((prev) => [...prev, profile]);
-
-      // If user is on the login screen (logged out), select the new university immediately for testing
-      if (!sessionUserId) {
-        setSelectedUniversityId(profile.id);
-        setServerDb(newDb);
-        setCacheDb(newDb);
-        setPendingSync([]);
-        setReadAnnouncementIds([]);
-        setLastSyncedAt(new Date().toISOString());
-      }
-
-      pushToast(`${profile.name} added to the UniConnect directory.`, 'success');
-      return { ok: true, university: profile };
+      const nextProfile = UNIVERSITY_CAMPUSES.find((c) => c.id === campusId);
+      pushToast(`Switched Admin Console to ${nextProfile?.name ?? campusId}.`, 'info');
     },
-    [pushToast, sessionUserId, universities]
+    [activeCampus.id, pushToast]
   );
 
   const currentUser = useMemo(() => {
@@ -388,6 +380,10 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
     return 0;
   }, [cacheDb.messageThreads, currentUser]);
 
+  const openTicketsCount = useMemo(() => {
+    return (cacheDb.helpDeskTickets ?? []).filter((t) => t.status !== TicketStatus.RESOLVED).length;
+  }, [cacheDb.helpDeskTickets]);
+
   const createAudit = useCallback(
     (action: string, target: string, details: string): AuditLogEntry => {
       const actor = currentUser ?? serverDb.users[0];
@@ -407,12 +403,12 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
 
   const commitMutation = useCallback(
     (
-      updater: (draft: UniversityDatabase) => UniversityDatabase,
+      updater: (draft: CampusDatabase) => CampusDatabase,
       queueMeta: Omit<PendingSyncItem, 'id' | 'createdAt' | 'actorName'>,
       auditEntry?: AuditLogEntry,
       successMessage?: string
     ) => {
-      const applyWithAudit = (prev: UniversityDatabase): UniversityDatabase => {
+      const applyWithAudit = (prev: CampusDatabase): CampusDatabase => {
         const next = updater(prev);
         if (auditEntry) {
           return {
@@ -438,21 +434,29 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
         setServerDb(applyWithAudit);
         const now = new Date().toISOString();
         setLastSyncedAt(now);
-        localStorage.setItem(uniKey('sync', safeUniId), now);
+        localStorage.setItem(campusKey('sync', activeCampus.id), now);
         if (successMessage) pushToast(successMessage, 'success');
       }
     },
-    [currentUser?.name, isOffline, pushToast, safeUniId]
+    [activeCampus.id, currentUser?.name, isOffline, pushToast]
   );
 
   const syncNow = useCallback(() => {
     if (isOffline) {
-      pushToast(`${activeUniversity.name} server is unreachable. Showing cached data.`, 'warning');
+      pushToast(`${activeCampus.name} server is unreachable. Showing cached data.`, 'warning');
       return;
     }
     setIsSyncing(true);
     window.setTimeout(() => {
-      const count = pendingSync.length;
+      // Deduplicate queued items by unique ID so re-uploads never create copies
+      const syncedKey = campusKey('synced_ops', activeCampus.id);
+      const alreadySynced = new Set(readJson<string[]>(syncedKey, []));
+      const uniqueQueue = pendingSync.filter((item) => !alreadySynced.has(item.id));
+      const count = uniqueQueue.length;
+      if (count > 0) {
+        uniqueQueue.forEach((item) => alreadySynced.add(item.id));
+        writeJson(syncedKey, Array.from(alreadySynced).slice(-200));
+      }
       const syncAudit: AuditLogEntry[] =
         count > 0
           ? [
@@ -463,12 +467,12 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
                 actorName: currentUser?.name ?? 'Sync Service',
                 actorRole: currentUser?.role ?? UserRole.ADMIN,
                 action: 'Offline Queue Synced',
-                target: `${activeUniversity.shortName} Server`,
-                details: `Synced ${count} queued offline update${count === 1 ? '' : 's'}.`,
+                target: activeCampus.name,
+                details: `Synced ${count} unique queued update${count === 1 ? '' : 's'} (duplicate check passed).`,
               },
             ]
           : [];
-      const syncedState: UniversityDatabase = {
+      const syncedState: CampusDatabase = {
         ...cacheDb,
         auditLogs: [...syncAudit, ...cacheDb.auditLogs],
       };
@@ -477,23 +481,23 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
       setPendingSync([]);
       const now = new Date().toISOString();
       setLastSyncedAt(now);
-      localStorage.setItem(uniKey('sync', safeUniId), now);
+      localStorage.setItem(campusKey('sync', activeCampus.id), now);
       setIsSyncing(false);
       pushToast(
         count > 0
-          ? `Synced ${count} offline change${count === 1 ? '' : 's'} with ${activeUniversity.name}.`
-          : 'All records are up to date.',
+          ? `Synced ${count} offline change${count === 1 ? '' : 's'} with ${activeCampus.name}.`
+          : 'All records are up to date (no duplicates).',
         'success'
       );
     }, 500);
-  }, [activeUniversity, cacheDb, currentUser, isOffline, pendingSync.length, pushToast, safeUniId]);
+  }, [activeCampus, cacheDb, currentUser, isOffline, pendingSync, pushToast]);
 
   const toggleOffline = useCallback(() => {
     setIsOffline((prev) => {
       const next = !prev;
       if (next) {
         pushToast(
-          `Simulated outage for ${activeUniversity.shortName}. Reading from local offline cache.`,
+          `Simulated outage for ${activeCampus.name}. Reading from local offline cache.`,
           'warning'
         );
       } else {
@@ -501,7 +505,12 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
           setIsSyncing(true);
           window.setTimeout(() => {
             setPendingSync((currentQueue) => {
-              if (currentQueue.length > 0) {
+              const syncedKey = campusKey('synced_ops', activeCampus.id);
+              const alreadySynced = new Set(readJson<string[]>(syncedKey, []));
+              const uniqueQueue = currentQueue.filter((item) => !alreadySynced.has(item.id));
+              if (uniqueQueue.length > 0) {
+                uniqueQueue.forEach((item) => alreadySynced.add(item.id));
+                writeJson(syncedKey, Array.from(alreadySynced).slice(-200));
                 setCacheDb((latestCache) => {
                   const syncLog: AuditLogEntry = {
                     id: makeId('aud'),
@@ -510,8 +519,8 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
                     actorName: currentUser?.name ?? 'Sync Service',
                     actorRole: currentUser?.role ?? UserRole.INSTRUCTOR,
                     action: 'Offline Queue Synced',
-                    target: `${activeUniversity.shortName} Server`,
-                    details: `Synced ${currentQueue.length} offline action${currentQueue.length === 1 ? '' : 's'} after reconnect.`,
+                    target: activeCampus.name,
+                    details: `Synced ${uniqueQueue.length} unique offline action${uniqueQueue.length === 1 ? '' : 's'} after reconnect (duplicate check passed).`,
                   };
                   const merged = {
                     ...latestCache,
@@ -521,7 +530,7 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
                   return merged;
                 });
                 pushToast(
-                  `Server restored. Synced ${currentQueue.length} queued change${currentQueue.length === 1 ? '' : 's'}.`,
+                  `Server restored. Synced ${uniqueQueue.length} queued change${uniqueQueue.length === 1 ? '' : 's'}.`,
                   'success'
                 );
               } else {
@@ -529,20 +538,20 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
                   setCacheDb(latestServer);
                   return latestServer;
                 });
-                pushToast(`${activeUniversity.name} server restored. Cache refreshed.`, 'success');
+                pushToast(`${activeCampus.name} server restored. Cache refreshed.`, 'success');
               }
               return [];
             });
             const now = new Date().toISOString();
             setLastSyncedAt(now);
-            localStorage.setItem(uniKey('sync', safeUniId), now);
+            localStorage.setItem(campusKey('sync', activeCampus.id), now);
             setIsSyncing(false);
           }, 480);
         }, 60);
       }
       return next;
     });
-  }, [activeUniversity, currentUser, pushToast, safeUniId]);
+  }, [activeCampus, currentUser, pushToast]);
 
   const login = useCallback(
     (identifier: string, password: string): { ok: boolean; error?: string } => {
@@ -554,7 +563,7 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
       if (!found) {
         return {
           ok: false,
-          error: `No matching account found on ${activeUniversity.name}. Check your ID and password.`,
+          error: `No matching account found on ${activeCampus.name}. Check your ID and password.`,
         };
       }
       if (!found.active) {
@@ -564,48 +573,48 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
         setCacheDb(serverDb);
         const now = new Date().toISOString();
         setLastSyncedAt(now);
-        localStorage.setItem(uniKey('sync', safeUniId), now);
+        localStorage.setItem(campusKey('sync', activeCampus.id), now);
       }
       setSessionUserId(found.id);
       localStorage.setItem(SESSION_USER_KEY, found.id);
       return { ok: true };
     },
-    [activeUniversity.name, cacheDb, isOffline, safeUniId, serverDb]
+    [activeCampus.id, activeCampus.name, cacheDb, isOffline, serverDb]
   );
 
   const logout = useCallback(() => {
-    // Erase active device session cache for security
     setSessionUserId(null);
     localStorage.removeItem(SESSION_USER_KEY);
-    localStorage.removeItem(uniKey('cache', safeUniId));
+    localStorage.removeItem(campusKey('cache', activeCampus.id));
     setCacheDb(serverDb);
     pushToast('Signed out. Local session cache cleared.', 'info');
-  }, [pushToast, safeUniId, serverDb]);
+  }, [activeCampus.id, pushToast, serverDb]);
 
   const resetTestData = useCallback(() => {
-    const freshDir = createInitialDirectory();
-    setUniversities(freshDir);
-    writeJson(DIRECTORY_KEY, freshDir);
-    const bf = createSeedDatabaseByUniversityId(freshDir[0].id);
-    const cv = createSeedDatabaseByUniversityId(freshDir[1].id);
-    writeJson(uniKey('server', freshDir[0].id), bf);
-    writeJson(uniKey('cache', freshDir[0].id), bf);
-    writeJson(uniKey('queue', freshDir[0].id), []);
-    writeJson(uniKey('server', freshDir[1].id), cv);
-    writeJson(uniKey('cache', freshDir[1].id), cv);
-    writeJson(uniKey('queue', freshDir[1].id), []);
-    setSelectedUniversityId(freshDir[0].id);
-    setServerDb(bf);
-    setCacheDb(bf);
+    const mainDb = createSeedDatabaseByCampusId('main');
+    const cityDb = createSeedDatabaseByCampusId('city');
+    writeJson(campusKey('server', 'main'), mainDb);
+    writeJson(campusKey('cache', 'main'), mainDb);
+    writeJson(campusKey('queue', 'main'), []);
+    writeJson(campusKey('read', 'main'), []);
+    writeJson(campusKey('synced_ops', 'main'), []);
+    writeJson(campusKey('server', 'city'), cityDb);
+    writeJson(campusKey('cache', 'city'), cityDb);
+    writeJson(campusKey('queue', 'city'), []);
+    writeJson(campusKey('read', 'city'), []);
+    writeJson(campusKey('synced_ops', 'city'), []);
+    setSelectedCampusId('main');
+    setServerDb(mainDb);
+    setCacheDb(mainDb);
     setPendingSync([]);
     setIsOffline(false);
     setSessionUserId(null);
     localStorage.removeItem(SESSION_USER_KEY);
     const now = new Date().toISOString();
     setLastSyncedAt(now);
-    localStorage.setItem(uniKey('sync', freshDir[0].id), now);
-    setReadAnnouncementIds(['ann-3', 'ann-4']);
-    pushToast('Testing environment reset to default universities.', 'info');
+    localStorage.setItem(campusKey('sync', 'main'), now);
+    setReadAnnouncementIds([]);
+    pushToast('Demo data reset for Main and City campuses.', 'info');
   }, [pushToast]);
 
   const isModuleEnabled = useCallback(
@@ -635,12 +644,12 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
         createAudit(
           nextState ? 'Module Enabled' : 'Module Disabled',
           targetMod.label,
-          `Turned ${nextState ? 'ON' : 'OFF'} for ${activeUniversity.name}.`
+          `Turned ${nextState ? 'ON' : 'OFF'} for ${activeCampus.name}.`
         ),
         `${targetMod.label} turned ${nextState ? 'on' : 'off'}.`
       );
     },
-    [activeUniversity.name, cacheDb.modules, commitMutation, createAudit]
+    [activeCampus.name, cacheDb.modules, commitMutation, createAudit]
   );
 
   const submitAssignment = useCallback(
@@ -701,7 +710,6 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
     setReadAnnouncementIds(cacheDb.announcements.map((a) => a.id));
   }, [cacheDb.announcements]);
 
-  // Contact Teacher messaging handlers
   const startMessageThread = useCallback(
     (input: {
       courseId: string;
@@ -802,7 +810,7 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
   const markThreadRead = useCallback(
     (threadId: string) => {
       if (!currentUser) return;
-      const updateFn = (prev: UniversityDatabase): UniversityDatabase => ({
+      const updateFn = (prev: CampusDatabase): CampusDatabase => ({
         ...prev,
         messageThreads: prev.messageThreads.map((t) =>
           t.id === threadId
@@ -858,13 +866,13 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
         },
         createAudit(
           existing ? 'Attendance Updated' : 'Attendance Recorded',
-          `${course?.code ?? courseId} · ${course?.section ?? ''}`.trim(),
+          `${activeCampus.shortName} · ${course?.code ?? courseId}`,
           `Marked ${presentCount}/${totalCount} present for ${date} (${session.topic}).`
         ),
         `Attendance saved for ${course?.code ?? 'course'} (${date}).`
       );
     },
-    [cacheDb.attendanceSessions, cacheDb.courses, commitMutation, createAudit, currentUser]
+    [activeCampus.shortName, cacheDb.attendanceSessions, cacheDb.courses, commitMutation, createAudit, currentUser]
   );
 
   const saveCourseMarks = useCallback(
@@ -926,7 +934,7 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
         },
         createAudit(
           publish ? (wasPublished ? 'Published Marks Edited' : 'Marks Published') : 'Marks Draft Saved',
-          `${course?.code ?? courseId} · ${course?.section ?? ''}`.trim(),
+          `${activeCampus.shortName} · ${course?.code ?? courseId}`,
           `Updated ${updates.length} student records.${reason.trim() ? ` Reason: ${reason.trim()}` : ''}`
         ),
         publish
@@ -934,7 +942,7 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
           : `Draft marks saved for ${course?.code ?? 'course'}.`
       );
     },
-    [cacheDb.courses, cacheDb.marks, commitMutation, createAudit, currentUser]
+    [activeCampus.shortName, cacheDb.courses, cacheDb.marks, commitMutation, createAudit, currentUser]
   );
 
   const addCourseMaterial = useCallback(
@@ -965,13 +973,13 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
         },
         createAudit(
           'Material Uploaded',
-          `${course?.code ?? courseId}`,
+          `${activeCampus.shortName} · ${course?.code ?? courseId}`,
           `Uploaded "${item.title}" (${type}).`
         ),
         'Course material added.'
       );
     },
-    [cacheDb.courses, commitMutation, createAudit, currentUser]
+    [activeCampus.shortName, cacheDb.courses, commitMutation, createAudit, currentUser]
   );
 
   const createAssignment = useCallback(
@@ -1002,13 +1010,13 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
         },
         createAudit(
           'Assignment Created',
-          `${course?.code ?? courseId}`,
+          `${activeCampus.shortName} · ${course?.code ?? courseId}`,
           `Created "${item.title}" due ${dueDate} (${maxMarks} marks).`
         ),
         'Assignment published to course.'
       );
     },
-    [cacheDb.courses, commitMutation, createAudit, currentUser]
+    [activeCampus.shortName, cacheDb.courses, commitMutation, createAudit, currentUser]
   );
 
   const gradeSubmission = useCallback(
@@ -1079,20 +1087,20 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
         createAudit(
           'Announcement Published',
           course
-            ? `${course.code} · ${course.section}`
+            ? `${activeCampus.shortName} · ${course.code}`
             : input.scope === 'university'
-              ? 'University-Wide'
+              ? activeCampus.name
               : currentUser.department,
           `Published "${notice.title}" (${notice.category}).`
         ),
         'Announcement posted.'
       );
     },
-    [cacheDb.courses, commitMutation, createAudit, currentUser]
+    [activeCampus, cacheDb.courses, commitMutation, createAudit, currentUser]
   );
 
   const addUser = useCallback(
-    (user: Omit<UserRecord, 'id' | 'active'>): { ok: boolean; error?: string } => {
+    (user: Omit<UserRecord, 'id' | 'active' | 'campusId'>): { ok: boolean; error?: string } => {
       const exists = cacheDb.users.some(
         (u) => u.identifier.toLowerCase() === user.identifier.trim().toLowerCase()
       );
@@ -1104,6 +1112,7 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
         id: makeId(
           user.role === UserRole.STUDENT ? 'stu' : user.role === UserRole.INSTRUCTOR ? 'ins' : 'adm'
         ),
+        campusId: activeCampus.id,
         identifier: user.identifier.trim(),
         name: user.name.trim(),
         email: user.email.trim(),
@@ -1118,14 +1127,14 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
         },
         createAudit(
           'User Created',
-          `${newUser.identifier} · ${newUser.name}`,
-          `Added ${newUser.role} account in ${newUser.department}.`
+          `${activeCampus.shortName} · ${newUser.identifier}`,
+          `Added ${newUser.role} account ${newUser.name} in ${newUser.department}.`
         ),
-        `${newUser.name} added to directory.`
+        `${newUser.name} added to ${activeCampus.name}.`
       );
       return { ok: true };
     },
-    [cacheDb.users, commitMutation, createAudit]
+    [activeCampus, cacheDb.users, commitMutation, createAudit]
   );
 
   const toggleUserActive = useCallback(
@@ -1145,13 +1154,13 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
         },
         createAudit(
           nextActive ? 'User Activated' : 'User Deactivated',
-          `${user.identifier} · ${user.name}`,
-          `Account access ${nextActive ? 'restored' : 'suspended'}.`
+          `${activeCampus.shortName} · ${user.identifier}`,
+          `Account access ${nextActive ? 'restored' : 'suspended'} for ${user.name}.`
         ),
         `${user.name} ${nextActive ? 'activated' : 'deactivated'}.`
       );
     },
-    [cacheDb.users, commitMutation, createAudit]
+    [activeCampus.shortName, cacheDb.users, commitMutation, createAudit]
   );
 
   const createCourse = useCallback(
@@ -1178,7 +1187,7 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
         instructorId: input.instructorId,
         schedule: input.schedule.trim() || 'TBD',
         room: input.room.trim() || 'TBD',
-        department: input.department.trim() || activeUniversity.department,
+        department: input.department.trim() || activeCampus.department,
         enrolledStudentIds: studentIds,
       };
       commitMutation(
@@ -1190,21 +1199,236 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
         },
         createAudit(
           'Course Created',
-          `${newCourse.code} · ${newCourse.section}`,
+          `${activeCampus.shortName} · ${newCourse.code}`,
           `Assigned to ${instructor?.name ?? 'Instructor'} (${newCourse.creditHours} credit hours).`
         ),
-        `${newCourse.code} added to catalog.`
+        `${newCourse.code} added to ${activeCampus.name}.`
       );
     },
-    [activeUniversity.department, cacheDb.users, commitMutation, createAudit]
+    [activeCampus, cacheDb.users, commitMutation, createAudit]
+  );
+
+  const bookRoom = useCallback(
+    (input: {
+      roomId: string;
+      courseId?: string;
+      title: string;
+      kind: RoomBooking['kind'];
+      date: string;
+      startTime: string;
+      endTime: string;
+    }): { ok: boolean; error?: string } => {
+      if (!currentUser) return { ok: false, error: 'You must be signed in to book a room.' };
+      if (!input.title.trim()) return { ok: false, error: 'Please enter a session title.' };
+      if (input.startTime >= input.endTime) {
+        return { ok: false, error: 'End time must be after start time.' };
+      }
+
+      const room = cacheDb.rooms.find((r) => r.id === input.roomId);
+      if (!room) return { ok: false, error: 'Selected room was not found.' };
+
+      // Strict double-booking prevention: overlap check on same room & date
+      const conflict = cacheDb.roomBookings.find(
+        (b) =>
+          b.roomId === input.roomId &&
+          b.date === input.date &&
+          input.startTime < b.endTime &&
+          b.startTime < input.endTime
+      );
+      if (conflict) {
+        return {
+          ok: false,
+          error: `Booking rejected: ${room.name} is already reserved from ${conflict.startTime} to ${conflict.endTime} for "${conflict.title}".`,
+        };
+      }
+
+      const newBooking: RoomBooking = {
+        id: makeId('bk'),
+        roomId: input.roomId,
+        courseId: input.courseId || undefined,
+        title: input.title.trim(),
+        kind: input.kind,
+        date: input.date,
+        startTime: input.startTime,
+        endTime: input.endTime,
+        bookedById: currentUser.id,
+        bookedByName: currentUser.name,
+        createdAt: new Date().toISOString(),
+      };
+
+      commitMutation(
+        (prev) => ({
+          ...prev,
+          roomBookings: [...prev.roomBookings, newBooking],
+        }),
+        {
+          kind: 'booking',
+          summary: `Booked ${room.name} (${input.date} ${input.startTime})`,
+          payload: { roomId: input.roomId, date: input.date, startTime: input.startTime },
+        },
+        createAudit(
+          'Room Booked',
+          `${activeCampus.shortName} · ${room.name}`,
+          `Scheduled "${newBooking.title}" (${newBooking.kind}) on ${newBooking.date}, ${newBooking.startTime}–${newBooking.endTime}.`
+        ),
+        `${room.name} booked for ${input.date} (${input.startTime}–${input.endTime}).`
+      );
+      return { ok: true };
+    },
+    [activeCampus.shortName, cacheDb.roomBookings, cacheDb.rooms, commitMutation, createAudit, currentUser]
+  );
+
+  const cancelRoomBooking = useCallback(
+    (bookingId: string) => {
+      const target = cacheDb.roomBookings.find((b) => b.id === bookingId);
+      if (!target) return;
+      const room = cacheDb.rooms.find((r) => r.id === target.roomId);
+      commitMutation(
+        (prev) => ({
+          ...prev,
+          roomBookings: prev.roomBookings.filter((b) => b.id !== bookingId),
+        }),
+        {
+          kind: 'booking',
+          summary: `Cancelled booking: ${target.title}`,
+          payload: { bookingId },
+        },
+        createAudit(
+          'Room Booking Cancelled',
+          `${activeCampus.shortName} · ${room?.name ?? 'Room'}`,
+          `Removed "${target.title}" scheduled for ${target.date} (${target.startTime}–${target.endTime}).`
+        ),
+        'Room booking cancelled.'
+      );
+    },
+    [activeCampus.shortName, cacheDb.roomBookings, cacheDb.rooms, commitMutation, createAudit]
+  );
+
+  const addCampusRoom = useCallback(
+    (input: Omit<CampusRoom, 'id'>): { ok: boolean; error?: string } => {
+      const exists = cacheDb.rooms.some(
+        (r) =>
+          r.name.toLowerCase() === input.name.trim().toLowerCase() &&
+          r.building.toLowerCase() === input.building.trim().toLowerCase()
+      );
+      if (exists) {
+        return { ok: false, error: 'A room with this name already exists in that building.' };
+      }
+      const newRoom: CampusRoom = {
+        ...input,
+        id: makeId('rm'),
+        name: input.name.trim(),
+        building: input.building.trim(),
+      };
+      commitMutation(
+        (prev) => ({ ...prev, rooms: [...prev.rooms, newRoom] }),
+        {
+          kind: 'booking',
+          summary: `Added room ${newRoom.name}`,
+          payload: { name: newRoom.name, building: newRoom.building },
+        },
+        createAudit(
+          'Room Added',
+          `${activeCampus.shortName} · ${newRoom.name}`,
+          `Added ${newRoom.type} (${newRoom.capacity} seats) in ${newRoom.building}.`
+        ),
+        `${newRoom.name} added to ${activeCampus.name}.`
+      );
+      return { ok: true };
+    },
+    [activeCampus, cacheDb.rooms, commitMutation, createAudit]
+  );
+
+  const submitHelpDeskTicket = useCallback(
+    (input: {
+      category: TicketCategory;
+      priority: 'Normal' | 'High';
+      subject: string;
+      description: string;
+    }) => {
+      if (!currentUser || !input.subject.trim() || !input.description.trim()) return;
+      const now = new Date().toISOString();
+      const num = 100 + cacheDb.helpDeskTickets.length + 1;
+      const ticket: HelpDeskTicket = {
+        id: makeId('tkt'),
+        ticketNumber: `HD-${activeCampus.shortName}-${num}`,
+        authorId: currentUser.id,
+        authorName: currentUser.name,
+        authorRole: currentUser.role,
+        authorIdentifier: currentUser.identifier,
+        category: input.category,
+        priority: input.priority,
+        subject: input.subject.trim(),
+        description: input.description.trim(),
+        status: TicketStatus.OPEN,
+        createdAt: now,
+        updatedAt: now,
+      };
+      commitMutation(
+        (prev) => ({
+          ...prev,
+          helpDeskTickets: [ticket, ...prev.helpDeskTickets],
+        }),
+        {
+          kind: 'ticket',
+          summary: `Filed ticket ${ticket.ticketNumber}`,
+          payload: { ticketNumber: ticket.ticketNumber, category: ticket.category },
+        },
+        createAudit(
+          'Help Desk Ticket Filed',
+          `${activeCampus.shortName} · ${ticket.ticketNumber}`,
+          `${currentUser.name} (${currentUser.role}) filed "${ticket.subject}" (${ticket.category}).`
+        ),
+        `Ticket ${ticket.ticketNumber} submitted to Help Desk.`
+      );
+    },
+    [activeCampus.shortName, cacheDb.helpDeskTickets.length, commitMutation, createAudit, currentUser]
+  );
+
+  const respondToHelpDeskTicket = useCallback(
+    (ticketId: string, status: TicketStatus, response: string) => {
+      if (!currentUser) return;
+      const ticket = cacheDb.helpDeskTickets.find((t) => t.id === ticketId);
+      if (!ticket) return;
+      const now = new Date().toISOString();
+      commitMutation(
+        (prev) => ({
+          ...prev,
+          helpDeskTickets: prev.helpDeskTickets.map((t) =>
+            t.id === ticketId
+              ? {
+                  ...t,
+                  status,
+                  updatedAt: now,
+                  adminResponse: response.trim() || t.adminResponse,
+                  respondedBy: currentUser.name,
+                  respondedAt: now,
+                }
+              : t
+          ),
+        }),
+        {
+          kind: 'ticket',
+          summary: `Updated ${ticket.ticketNumber} to ${status}`,
+          payload: { ticketId, status },
+        },
+        createAudit(
+          'Help Desk Ticket Updated',
+          `${activeCampus.shortName} · ${ticket.ticketNumber}`,
+          `Set status to ${status}${response.trim() ? ` with response: "${response.trim()}"` : ''}.`
+        ),
+        `${ticket.ticketNumber} updated (${status}).`
+      );
+    },
+    [activeCampus.shortName, cacheDb.helpDeskTickets, commitMutation, createAudit, currentUser]
   );
 
   const value: UniConnectContextValue = {
-    universities,
-    selectedUniversityId: safeUniId,
-    activeUniversity,
-    selectUniversity,
-    addUniversity,
+    universityName: UNIVERSITY_NAME,
+    campuses: UNIVERSITY_CAMPUSES,
+    activeCampus,
+    selectCampus,
+    switchAdminCampus,
     db: cacheDb,
     currentUser,
     isOffline,
@@ -1213,6 +1437,7 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
     pendingSync,
     readAnnouncementIds,
     unreadMessagesCount,
+    openTicketsCount,
     toasts,
     dismissToast,
     login,
@@ -1234,6 +1459,11 @@ export function UniConnectProvider({ children }: { children: ReactNode }) {
     createAssignment,
     gradeSubmission,
     postAnnouncement,
+    bookRoom,
+    cancelRoomBooking,
+    addCampusRoom,
+    submitHelpDeskTicket,
+    respondToHelpDeskTicket,
     addUser,
     toggleUserActive,
     createCourse,

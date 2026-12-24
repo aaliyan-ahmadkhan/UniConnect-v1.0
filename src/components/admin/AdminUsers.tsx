@@ -34,7 +34,7 @@ export function AdminUsers() {
     const result = addUser({
       name,
       identifier,
-      email: email || `${identifier.toLowerCase()}@${db.university.domain}`,
+      email: email || `${identifier.toLowerCase()}@${db.campus.domain}`,
       password: 'demo',
       role,
       department,
@@ -63,7 +63,7 @@ export function AdminUsers() {
         <div>
           <h2 className="text-2xl font-bold tracking-tight text-[#111827]">Users & Roles</h2>
           <p className="mt-1 text-sm text-[#4B5563]">
-            Manage {db.university.name} accounts. New accounts start with password{' '}
+            Manage {db.campus.universityName} ({db.campus.name}) accounts. New accounts start with password{' '}
             <span className="font-mono text-[#111827]">demo</span>.
           </p>
         </div>

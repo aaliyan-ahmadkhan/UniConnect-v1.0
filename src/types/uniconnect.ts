@@ -11,6 +11,8 @@ export enum ModuleKey {
   ASSIGNMENTS = 'assignments',
   ANNOUNCEMENTS = 'announcements',
   MESSAGES = 'messages',
+  SCHEDULE = 'schedule',
+  HELPDESK = 'helpdesk',
 }
 
 export enum AttendanceStatus {
@@ -41,18 +43,33 @@ export enum MessageTopic {
   GENERAL = 'General',
 }
 
-export interface UniversityProfile {
+export enum TicketCategory {
+  PORTAL = 'Portal / Technical',
+  MARKS = 'Marks & Results',
+  ATTENDANCE = 'Attendance',
+  FACILITIES = 'Room & Facilities',
+  OTHER = 'Other',
+}
+
+export enum TicketStatus {
+  OPEN = 'Open',
+  IN_REVIEW = 'In Review',
+  RESOLVED = 'Resolved',
+}
+
+export interface CampusProfile {
   id: string;
   name: string;
   shortName: string;
+  universityName: string;
+  universityShortName: string;
   domain: string;
   serverEndpoint: string;
   department: string;
   term: string;
-  campus: string;
+  address: string;
   connectorMode: 'Connector to existing system' | 'Fully hosted on UniConnect';
   accentColor: string;
-  createdAt: string;
 }
 
 export interface UserRecord {
@@ -63,6 +80,7 @@ export interface UserRecord {
   email: string;
   role: UserRole;
   department: string;
+  campusId: string;
   program?: string; // Students only
   semester?: number; // Students only
   title?: string; // Staff only
@@ -176,6 +194,47 @@ export interface TeacherMessageThread {
   readByInstructor: boolean;
 }
 
+export interface CampusRoom {
+  id: string;
+  name: string;
+  building: string;
+  capacity: number;
+  type: 'Lecture Hall' | 'Lab' | 'Seminar Room';
+}
+
+export interface RoomBooking {
+  id: string;
+  roomId: string;
+  courseId?: string;
+  title: string;
+  kind: 'Regular Class' | 'Makeup Class' | 'Exam Review' | 'Meeting';
+  date: string; // YYYY-MM-DD
+  startTime: string; // HH:MM (24h)
+  endTime: string; // HH:MM (24h)
+  bookedById: string;
+  bookedByName: string;
+  createdAt: string;
+}
+
+export interface HelpDeskTicket {
+  id: string;
+  ticketNumber: string;
+  authorId: string;
+  authorName: string;
+  authorRole: UserRole;
+  authorIdentifier: string;
+  category: TicketCategory;
+  priority: 'Normal' | 'High';
+  subject: string;
+  description: string;
+  status: TicketStatus;
+  createdAt: string;
+  updatedAt: string;
+  adminResponse?: string;
+  respondedBy?: string;
+  respondedAt?: string;
+}
+
 export interface AuditLogEntry {
   id: string;
   timestamp: string;
@@ -199,7 +258,9 @@ export interface PendingSyncItem {
     | 'submission'
     | 'announcement'
     | 'module'
-    | 'message';
+    | 'message'
+    | 'booking'
+    | 'ticket';
   summary: string;
   payload: Record<string, unknown>;
 }
@@ -211,8 +272,8 @@ export interface ModuleConfig {
   enabled: boolean;
 }
 
-export interface UniversityDatabase {
-  university: UniversityProfile;
+export interface CampusDatabase {
+  campus: CampusProfile;
   users: UserRecord[];
   courses: Course[];
   marks: CourseMark[];
@@ -222,6 +283,9 @@ export interface UniversityDatabase {
   submissions: AssignmentSubmission[];
   announcements: Announcement[];
   messageThreads: TeacherMessageThread[];
+  rooms: CampusRoom[];
+  roomBookings: RoomBooking[];
+  helpDeskTickets: HelpDeskTicket[];
   auditLogs: AuditLogEntry[];
   modules: ModuleConfig[];
 }
@@ -231,10 +295,12 @@ export type AppView =
   | 'marks'
   | 'attendance'
   | 'courses'
+  | 'schedule'
   | 'messages'
+  | 'helpdesk'
   | 'announcements'
   | 'users'
   | 'manage-courses'
   | 'modules'
-  | 'universities'
+  | 'campuses'
   | 'audit';
